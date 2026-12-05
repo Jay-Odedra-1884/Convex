@@ -23,10 +23,24 @@ library VarianceLib {
         int24 lastTick; // anchor tick of the last accepted update
         uint32 lastTimestamp; // timestamp of the last accepted update
         uint128 variance; // EWMA of return² per second, WAD
+        uint64 lastReturnSq; // return² (WAD) of the last accepted observation; drives the payoff
     }
 
     function init(int24 tick, uint32 timestamp) internal pure returns (State memory) {
-        return State({lastTick: tick, lastTimestamp: timestamp, variance: 0});
+        return State({lastTick: tick, lastTimestamp: timestamp, variance: 0, lastReturnSq: 0});
+    }
+
+    /// @notice Variance estimate at `timestamp` assuming NO price movement since the last update
+    ///         (the EWMA keeps decaying while the pool is quiet). Used when pricing between swaps so a
+    ///         stale high value cannot be locked in by choosing when to trigger accrual.
+    function decayed(State memory s, uint32 timestamp) internal pure returns (uint128) {
+        uint32 dt;
+        unchecked {
+            dt = timestamp - s.lastTimestamp;
+        }
+        if (dt == 0) return s.variance;
+        uint256 w = dt >= WINDOW ? WAD : (uint256(dt) * WAD) / WINDOW;
+        return uint128((uint256(s.variance) * (WAD - w)) / WAD);
     }
 
     function update(State memory s, int24 tick, uint32 timestamp) internal pure returns (State memory) {
@@ -40,10 +54,11 @@ library VarianceLib {
         uint256 ad = uint256(d < 0 ? -d : d);
         if (ad > MAX_TICK_MOVE) ad = MAX_TICK_MOVE;
 
-        uint256 rate = (ad * ad * TICK_SQ_WAD) / dt; // realized variance per second over this interval
+        uint256 returnSq = ad * ad * TICK_SQ_WAD; // <= 1e16, fits uint64
+        uint256 rate = returnSq / dt; // realized variance per second over this interval
         uint256 w = dt >= WINDOW ? WAD : (uint256(dt) * WAD) / WINDOW; // weight of the new observation
         uint256 v = (uint256(s.variance) * (WAD - w) + rate * w) / WAD;
 
-        return State({lastTick: tick, lastTimestamp: timestamp, variance: uint128(v)});
+        return State({lastTick: tick, lastTimestamp: timestamp, variance: uint128(v), lastReturnSq: uint64(returnSq)});
     }
 }

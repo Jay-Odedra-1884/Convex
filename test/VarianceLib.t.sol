@@ -40,7 +40,7 @@ contract VarianceLibTest is Test {
     }
 
     function testFuzz_neverOverflowsOrReverts(int24 t0, int24 t1, uint32 ts0, uint32 dt, uint128 v0) public pure {
-        VarianceLib.State memory s = VarianceLib.State(t0, ts0, v0 % 1e17);
+        VarianceLib.State memory s = VarianceLib.State(t0, ts0, v0 % 1e17, 0);
         VarianceLib.State memory n;
         unchecked {
             n = VarianceLib.update(s, t1, ts0 + dt);

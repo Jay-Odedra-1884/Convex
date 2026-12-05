@@ -11,37 +11,20 @@ import {IPositionManager} from "@uniswap/v4-periphery/src/interfaces/IPositionMa
 import {Constants} from "@uniswap/v4-core/test/utils/Constants.sol";
 
 import {EasyPosm} from "./utils/libraries/EasyPosm.sol";
-import {BaseTest} from "./utils/BaseTest.sol";
+import {ConvexaFixture} from "./utils/ConvexaFixture.sol";
 
 import {ConvexaHook} from "../src/ConvexaHook.sol";
 import {VarianceLib} from "../src/libraries/VarianceLib.sol";
 import {Pricer} from "../src/libraries/Pricer.sol";
 
-contract ConvexaHookTest is BaseTest {
+contract ConvexaHookTest is ConvexaFixture {
     using EasyPosm for IPositionManager;
 
-    Currency currency0;
-    Currency currency1;
-    PoolKey poolKey;
-    ConvexaHook hook;
 
     Pricer.Params params = Pricer.Params({floorRate: 1e6, capRate: 1e12, k: 0.5e18});
 
     function setUp() public {
-        deployArtifactsAndLabel();
-        (currency0, currency1) = deployCurrencyPair();
-
-        address flags = address(
-            uint160(
-                Hooks.AFTER_INITIALIZE_FLAG | Hooks.AFTER_SWAP_FLAG | Hooks.AFTER_ADD_LIQUIDITY_FLAG
-                    | Hooks.AFTER_REMOVE_LIQUIDITY_FLAG
-            ) ^ (0x4444 << 144)
-        );
-        deployCodeTo("ConvexaHook.sol:ConvexaHook", abi.encode(poolManager, address(positionManager), params), flags);
-        hook = ConvexaHook(flags);
-
-        poolKey = PoolKey(currency0, currency1, 3000, 60, IHooks(hook));
-        poolManager.initialize(poolKey, Constants.SQRT_PRICE_1_1);
+        _deployConvexa(params, 1000e18, 0);
 
         int24 tickLower = TickMath.minUsableTick(poolKey.tickSpacing);
         int24 tickUpper = TickMath.maxUsableTick(poolKey.tickSpacing);

@@ -12,16 +12,14 @@ import {Constants} from "@uniswap/v4-core/test/utils/Constants.sol";
 import {IERC721} from "@openzeppelin/contracts/token/ERC721/IERC721.sol";
 
 import {EasyPosm} from "./utils/libraries/EasyPosm.sol";
-import {BaseTest} from "./utils/BaseTest.sol";
+import {ConvexaFixture} from "./utils/ConvexaFixture.sol";
 
 import {ConvexaHook} from "../src/ConvexaHook.sol";
 import {Pricer} from "../src/libraries/Pricer.sol";
 
-contract LpOptInTest is BaseTest {
+contract LpOptInTest is ConvexaFixture {
     using EasyPosm for IPositionManager;
 
-    PoolKey poolKey;
-    ConvexaHook hook;
     int24 tickLower = -600;
     int24 tickUpper = 600;
 
@@ -29,21 +27,8 @@ contract LpOptInTest is BaseTest {
     bytes constant OPT_OUT = abi.encode(uint256(2));
 
     function setUp() public {
-        deployArtifactsAndLabel();
-        (Currency c0, Currency c1) = deployCurrencyPair();
-
-        address flags = address(
-            uint160(
-                Hooks.AFTER_INITIALIZE_FLAG | Hooks.AFTER_SWAP_FLAG | Hooks.AFTER_ADD_LIQUIDITY_FLAG
-                    | Hooks.AFTER_REMOVE_LIQUIDITY_FLAG
-            ) ^ (0x4444 << 144)
-        );
         Pricer.Params memory params = Pricer.Params({floorRate: 1e6, capRate: 1e12, k: 0.5e18});
-        deployCodeTo("ConvexaHook.sol:ConvexaHook", abi.encode(poolManager, address(positionManager), params), flags);
-        hook = ConvexaHook(flags);
-
-        poolKey = PoolKey(c0, c1, 3000, 60, IHooks(hook));
-        poolManager.initialize(poolKey, Constants.SQRT_PRICE_1_1);
+        _deployConvexa(params, 1000e18, 100e18);
     }
 
     function _mint(uint128 liq, bytes memory hookData) internal returns (uint256 tokenId, bytes32 positionKey) {
