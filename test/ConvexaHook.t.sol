@@ -31,8 +31,13 @@ contract ConvexaHookTest is BaseTest {
         deployArtifactsAndLabel();
         (currency0, currency1) = deployCurrencyPair();
 
-        address flags = address(uint160(Hooks.AFTER_INITIALIZE_FLAG | Hooks.AFTER_SWAP_FLAG) ^ (0x4444 << 144));
-        deployCodeTo("ConvexaHook.sol:ConvexaHook", abi.encode(poolManager, params), flags);
+        address flags = address(
+            uint160(
+                Hooks.AFTER_INITIALIZE_FLAG | Hooks.AFTER_SWAP_FLAG | Hooks.AFTER_ADD_LIQUIDITY_FLAG
+                    | Hooks.AFTER_REMOVE_LIQUIDITY_FLAG
+            ) ^ (0x4444 << 144)
+        );
+        deployCodeTo("ConvexaHook.sol:ConvexaHook", abi.encode(poolManager, address(positionManager), params), flags);
         hook = ConvexaHook(flags);
 
         poolKey = PoolKey(currency0, currency1, 3000, 60, IHooks(hook));
