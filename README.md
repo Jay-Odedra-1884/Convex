@@ -5,7 +5,7 @@ buyers stream a premium and receive payoff on large moves. Pricing uses the pool
 variance (tick movement in `afterSwap`), so no oracle is needed.
 
 ## Layout
-- `src/` — contracts (`ConvexaHook.sol`, `ConvexityVault.sol`, `Pricer.sol`) — template `Counter.sol` still to be replaced
+- `src/` — `ConvexaHook.sol`, `ConvexityVault.sol`, `libraries/VarianceLib.sol`, `libraries/Pricer.sol`
 - `test/` — Foundry tests
 - `script/` — deploy / pool / liquidity / swap scripts (from the v4 template)
 - `frontend/` — LP dashboard + buyer view

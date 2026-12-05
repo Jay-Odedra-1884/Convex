@@ -6,27 +6,26 @@ import {HookMiner} from "@uniswap/v4-periphery/src/utils/HookMiner.sol";
 
 import {BaseScript} from "./base/BaseScript.sol";
 
-import {Counter} from "../src/Counter.sol";
+import {ConvexaHook} from "../src/ConvexaHook.sol";
+import {Pricer} from "../src/libraries/Pricer.sol";
 
-/// @notice Mines the address and deploys the Counter.sol Hook contract
+/// @notice Mines the address and deploys the ConvexaHook contract
 contract DeployHookScript is BaseScript {
     function run() public {
         // hook contracts must have specific flags encoded in the address
-        uint160 flags = uint160(
-            Hooks.BEFORE_SWAP_FLAG | Hooks.AFTER_SWAP_FLAG | Hooks.BEFORE_ADD_LIQUIDITY_FLAG
-                | Hooks.BEFORE_REMOVE_LIQUIDITY_FLAG
-        );
+        uint160 flags = uint160(Hooks.AFTER_INITIALIZE_FLAG | Hooks.AFTER_SWAP_FLAG);
 
-        // Mine a salt that will produce a hook address with the correct flags
-        bytes memory constructorArgs = abi.encode(poolManager);
+        // Placeholder pricing params: k = 0.5 (fair gamma theta), floor/cap in WAD per second.
+        Pricer.Params memory params = Pricer.Params({floorRate: 1e8, capRate: 1e12, k: 0.5e18});
+
+        bytes memory constructorArgs = abi.encode(poolManager, params);
         (address hookAddress, bytes32 salt) =
-            HookMiner.find(CREATE2_FACTORY, flags, type(Counter).creationCode, constructorArgs);
+            HookMiner.find(CREATE2_FACTORY, flags, type(ConvexaHook).creationCode, constructorArgs);
 
-        // Deploy the hook using CREATE2
         vm.startBroadcast();
-        Counter counter = new Counter{salt: salt}(poolManager);
+        ConvexaHook hook = new ConvexaHook{salt: salt}(poolManager, params);
         vm.stopBroadcast();
 
-        require(address(counter) == hookAddress, "DeployHookScript: Hook Address Mismatch");
+        require(address(hook) == hookAddress, "DeployHookScript: Hook Address Mismatch");
     }
 }
