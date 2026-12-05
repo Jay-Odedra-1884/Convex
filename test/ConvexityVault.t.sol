@@ -78,33 +78,50 @@ contract ConvexityVaultTest is Test {
     function test_payoffLowersSharePrice() public {
         vm.prank(seller);
         vault.depositSeller(100e18);
-        vault.payBuyer(lp, 30e18);
-        assertEq(vault.sellerValue(seller), 70e18);
-        assertEq(vault.buyerBalance(lp), 30e18);
+        vault.payBuyer(lp, 8e18); // under the 10% daily limit
+        assertEq(vault.sellerValue(seller), 92e18);
+        assertEq(vault.buyerBalance(lp), 8e18);
     }
 
-    function test_payoffCappedAtPoolAssets() public {
+    // ---- payout circuit breaker ----
+
+    function test_breakerCapsDailyPayoutAndDefersTheRest() public {
         vm.prank(seller);
         vault.depositSeller(100e18);
-        assertEq(vault.payBuyer(lp, 500e18), 100e18);
-        assertEq(vault.sellerAssets(), 0);
+
+        assertEq(vault.payBuyer(lp, 30e18), 10e18, "capped at 10% of the pool");
+        assertEq(vault.sellerAssets(), 90e18);
+        assertEq(vault.payBuyer(lp, 20e18), 0, "no room left today");
+
+        vm.warp(block.timestamp + 1 days);
+        assertEq(vault.payBuyer(lp, 20e18), 9e18, "next day: 10% of the remaining 90");
     }
 
+    function test_breakerRoomGrowsWhenSellersDeposit() public {
+        vm.prank(seller);
+        vault.depositSeller(100e18);
+        assertEq(vault.payBuyer(lp, 100e18), 10e18);
+        vm.prank(seller2);
+        vault.depositSeller(900e18); // pool is now 990
+        // limit = 10% of (990 + 10 already paid) = 100, so 90 more may be paid today
+        assertEq(vault.payBuyer(lp, 500e18), 90e18);
+    }
+
+    function test_breakerNeverLetsPoolReachZero() public {
+        vm.prank(seller);
+        vault.depositSeller(100e18);
+        for (uint256 i; i < 40; i++) {
+            vault.payBuyer(lp, type(uint128).max);
+            vm.warp(block.timestamp + 1 days);
+        }
+        assertGt(vault.sellerAssets(), 0);
+    }
     function test_noSellersMeansNoCharge() public {
         vm.prank(lp);
         vault.depositBuyer(50e18);
         assertEq(vault.chargeBuyer(lp, 10e18), 0);
         assertEq(vault.buyerBalance(lp), 50e18);
         assertEq(vault.sellerAssets(), 0);
-    }
-
-    function test_cannotDepositIntoWipedOutPool() public {
-        vm.prank(seller);
-        vault.depositSeller(100e18);
-        vault.payBuyer(lp, 100e18); // pool wiped out, shares remain
-        vm.prank(seller2);
-        vm.expectRevert(ConvexityVault.PoolWipedOut.selector);
-        vault.depositSeller(10e18);
     }
 
     function test_sellerWithdrawalIsDelayed() public {
@@ -127,13 +144,12 @@ contract ConvexityVaultTest is Test {
         vault.requestSellerWithdraw(100e18);
         vm.stopPrank();
 
-        vault.payBuyer(lp, 40e18); // payoff paid during the delay
+        vault.payBuyer(lp, 10e18); // payoff paid during the delay
 
         vm.warp(block.timestamp + 1 days);
         vm.prank(seller);
-        assertEq(vault.executeSellerWithdraw(), 60e18);
+        assertEq(vault.executeSellerWithdraw(), 90e18);
     }
-
     function test_cannotRequestMoreSharesThanOwned() public {
         vm.startPrank(seller);
         vault.depositSeller(100e18);

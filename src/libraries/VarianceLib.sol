@@ -6,12 +6,17 @@ pragma solidity ^0.8.26;
 /// @dev State packs into ONE storage slot: int24 + uint32 + uint128 = 184 bits.
 ///
 ///      Manipulation resistance:
-///      - Same-block updates are skipped (dt == 0), so the anchor tick stays at the previous block's
-///        value. Intra-block sandwiches net out and only the net move across blocks is counted.
+///      - An observation is only accepted once MIN_OBSERVATION_INTERVAL seconds have passed since the last
+///        one; swaps in between are skipped and the anchor tick stays put. So only the NET displacement
+///        between observation points is counted: sandwiches and wash round-trips inside the interval
+///        cancel, and holding a displaced price long enough to be observed exposes the attacker to
+///        real arbitrage losses.
 ///      - Each update clamps |Δtick| to MAX_TICK_MOVE, bounding how much one swap can inject.
 ///      - The estimate is an EWMA over WINDOW seconds, so a single spike decays.
 library VarianceLib {
     uint256 internal constant WAD = 1e18;
+    /// @dev Minimum seconds between accepted observations (anti wash-trading, see above).
+    uint256 internal constant MIN_OBSERVATION_INTERVAL = 60;
     /// @dev EWMA horizon in seconds.
     uint256 internal constant WINDOW = 1 hours;
     /// @dev Max |Δtick| counted per update (~10.5% price move).
@@ -48,7 +53,7 @@ library VarianceLib {
         unchecked {
             dt = timestamp - s.lastTimestamp; // intentional uint32 wraparound (year 2106)
         }
-        if (dt == 0) return s;
+        if (dt < MIN_OBSERVATION_INTERVAL) return s;
 
         int256 d = int256(tick) - int256(s.lastTick);
         uint256 ad = uint256(d < 0 ? -d : d);

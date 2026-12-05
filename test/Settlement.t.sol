@@ -3,6 +3,9 @@ pragma solidity ^0.8.26;
 
 import {PoolIdLibrary} from "@uniswap/v4-core/src/types/PoolId.sol";
 import {PoolKey} from "@uniswap/v4-core/src/types/PoolKey.sol";
+import {IERC721} from "@openzeppelin/contracts/token/ERC721/IERC721.sol";
+import {IERC20} from "@openzeppelin/contracts/token/ERC20/IERC20.sol";
+import {Currency} from "@uniswap/v4-core/src/types/Currency.sol";
 import {Position} from "@uniswap/v4-core/src/libraries/Position.sol";
 import {TickMath} from "@uniswap/v4-core/src/libraries/TickMath.sol";
 import {StateLibrary} from "@uniswap/v4-core/src/libraries/StateLibrary.sol";
@@ -189,6 +192,74 @@ contract MarginAndLiquidationTest is SettlementBase {
         vault.depositBuyer(1.8e16);
         (, bytes32 key) = _mint(-600, 600, 10e18, OPT_IN);
         assertTrue(hook.isOptedIn(poolKey, key));
+    }
+
+    function mintAt(int24 lo, int24 hi) external {
+        _mint(lo, hi, 10e18, OPT_IN);
+    }
+
+    function test_marginIsAggregatedAcrossPositions() public {
+        vault.depositBuyer(1.8e16); // enough for exactly one 10e18 position
+        _mint(-600, 600, 10e18, OPT_IN);
+
+        vm.expectRevert();
+        this.mintAt(-300, 300); // a second position needs 3.6e16 in total
+
+        vault.depositBuyer(1.8e16);
+        _mint(-300, 300, 10e18, OPT_IN);
+        assertEq(hook.optedLiquidityOf(address(this)), 20e18);
+    }
+
+    function test_growingAPositionNeedsMoreMargin() public {
+        vault.depositBuyer(1.8e16);
+        (uint256 tokenId,) = _mint(-600, 600, 10e18, OPT_IN);
+        vm.expectRevert();
+        this.growExternal(tokenId);
+    }
+
+    function growExternal(uint256 tokenId) external {
+        positionManager.increaseLiquidity(tokenId, 5e18, type(uint256).max, type(uint256).max, block.timestamp, Constants.ZERO_BYTES);
+    }
+
+    function test_tallyFollowsOptOut() public {
+        vault.depositBuyer(1e17);
+        (uint256 tokenId,) = _mint(-600, 600, 10e18, OPT_IN);
+        assertEq(hook.optedLiquidityOf(address(this)), 10e18);
+        positionManager.decreaseLiquidity(tokenId, 4e18, 0, 0, address(this), block.timestamp, Constants.ZERO_BYTES);
+        assertEq(hook.optedLiquidityOf(address(this)), 6e18);
+        positionManager.decreaseLiquidity(tokenId, 6e18, 0, 0, address(this), block.timestamp, Constants.ZERO_BYTES);
+        assertEq(hook.optedLiquidityOf(address(this)), 0);
+    }
+
+    function test_tallyAndChargesFollowAnNftTransfer() public {
+        address bob = makeAddr("bob");
+        IERC20 quote = IERC20(Currency.unwrap(currency1));
+        quote.transfer(bob, 1e18);
+        vm.startPrank(bob);
+        quote.approve(address(vault), type(uint256).max);
+        vault.depositBuyer(1e17);
+        vm.stopPrank();
+
+        vault.depositBuyer(1e17);
+        (uint256 tokenId, bytes32 key) = _mint(-600, 600, 10e18, OPT_IN);
+        IERC721(address(positionManager)).transferFrom(address(this), bob, tokenId);
+
+        vm.warp(block.timestamp + 100);
+        hook.settle(poolKey, key); // first touch after the transfer re-attributes the position
+
+        assertEq(hook.optedLiquidityOf(address(this)), 0);
+        assertEq(hook.optedLiquidityOf(bob), 10e18);
+        assertLt(vault.buyerBalance(bob), 1e17, "the new owner pays");
+        assertEq(vault.buyerBalance(address(this)), 1e17, "the old owner no longer pays");
+    }
+
+    function test_liquidationClearsTheTally() public {
+        vault.depositBuyer(2e16);
+        (, bytes32 key) = _mint(-600, 600, 10e18, OPT_IN);
+        vm.warp(block.timestamp + 10_000);
+        hook.settle(poolKey, key);
+        assertFalse(hook.isOptedIn(poolKey, key));
+        assertEq(hook.optedLiquidityOf(address(this)), 0);
     }
 
     function test_justBelowMarginReverts() public {

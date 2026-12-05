@@ -157,13 +157,43 @@ ticks. Same-block churn earns and costs nothing (accrual is time-gated, payoff n
 liquidation and later debt collection, vault share maths, and two fuzz invariants (active liquidity equals a
 brute-force sum; settlement conserves money). Deliberately breaking payoff, margin or liquidation makes tests fail.
 
-**Known gaps (next):** margin is checked per position, not summed per owner; sellers have no per-notional coverage
-limit (payoff is just capped by the pool's assets); the tick-crossing loop has no gas cap; a swap after a long gap is
-priced at the post-swap variance, which makes slow drifts premium-neutral by design.
 
-### Step 7 ⬜ Safety and edge cases
-Liquidation of undercollateralized positions, JIT-liquidity test, NFT-transfer test, zero-liquidity pool test,
-fuzz tests against a simple reference model.
+### Step 7 ✅ Safety pass (mostly done)
+I tried to break the market first, then fixed what broke.
+
+**Attack found and fixed - wash trading.** An LP who owns most of the liquidity can opt in, push the price down and
+back inside a few blocks, and collect a payoff for "variance" it created at almost no cost (it pays its own fees). In
+the first measurement that attacker made about +0.16e18 (equal depth) and +1.4e18 (10x depth) from the sellers.
+Fixes:
+- **Net displacement only (`VarianceLib`):** an observation is accepted only 60 seconds after the last one, and swaps in
+  between are skipped. A there-and-back inside the window cancels out, and holding a displaced price long enough to be
+  seen exposes the attacker to real arbitrage. Now the same attack pays 0 and loses money (`test/Attacks.t.sol`).
+- **Daily payout breaker (`ConvexityVault`):** the pool pays at most 10% of its assets as payoff per day. The excess is
+  deferred (still owed to the LP), not lost, so sellers can never be drained faster than that.
+
+**Residual risk, stated plainly:** a *patient* attacker who holds the displaced price for a full window can still profit
+in a pool where nobody arbitrages it, because holding the price there costs nothing. In the test sim it took about 0.6%
+of the sellers' assets in 6 minutes. The breaker bounds the damage to about 10% per day, but does not remove the attack.
+Real pools with active arbitrage are far harder to exploit this way. Premium floor, observation interval and breaker size
+are the knobs to tune with the backtest.
+
+**Margin is now aggregated per owner:** the prepaid balance must cover 1 hour of cap-rate premium on ALL of an owner's
+opted-in liquidity (`optedLiquidityOf`), not per position. The tally follows opt-outs, liquidations and NFT transfers.
+
+**Gas (`test/GasBench.t.sol`, run with `-vv`):**
+
+| swap | gas |
+|---|---|
+| plain pool, no hook (baseline) | ~127k |
+| hooked pool, no opted-in liquidity | ~151k (+19%) |
+| one opted-in position in range | ~199k |
+| crossing ~6 opted-in boundaries | ~229k |
+
+The cost scales with opted-in boundaries crossed, which is why the crossing loop has no cap yet.
+
+**Still open:** no gas cap on the crossing loop; no per-notional coverage limit for sellers (the breaker bounds it
+instead); margin is checked when liquidity is added, not when the price moves; a swap after a long gap is priced at the
+post-swap variance, so slow drifts are premium-neutral by design.
 
 ### Step 8 ⬜ Deploy and demo
 Deploy with `script/00_DeployHook.s.sol` to Unichain Sepolia or an Anvil mainnet fork, create a pool with

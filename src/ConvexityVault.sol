@@ -24,6 +24,15 @@ contract ConvexityVault {
 
     uint256 public constant WITHDRAW_DELAY = 1 days;
 
+    /// @notice Circuit breaker: within one PAYOUT_EPOCH the pool pays out at most MAX_EPOCH_PAYOUT_BPS of
+    ///         its assets as payoff. The excess is DEFERRED (it stays owed to the buyer), not lost.
+    ///         It bounds how fast sellers can be drained by an exploit or an extreme move, and gives
+    ///         them time to react before their delayed withdrawal matters.
+    uint256 public constant PAYOUT_EPOCH = 1 days;
+    uint256 public constant MAX_EPOCH_PAYOUT_BPS = 1000; // 10%
+    uint64 public epochStart;
+    uint256 public epochPaid;
+
     IERC20 public immutable asset;
     address public immutable owner;
     address public hook;
@@ -191,9 +200,20 @@ contract ConvexityVault {
     }
 
     /// @notice Move payoff from the seller pool to a buyer's balance.
-    /// @return paid what the pool could actually cover (<= amount)
+    /// @return paid what the pool may pay right now (<= amount); the rest stays owed to the buyer
     function payBuyer(address buyer, uint256 amount) external onlyHook returns (uint256 paid) {
-        paid = amount > sellerAssets ? sellerAssets : amount;
+        if (block.timestamp >= uint256(epochStart) + PAYOUT_EPOCH) {
+            epochStart = uint64(block.timestamp);
+            epochPaid = 0;
+        }
+        // total paid this epoch <= 10% of (current assets + already paid), so deposits raise the room
+        uint256 limit = (sellerAssets + epochPaid) * MAX_EPOCH_PAYOUT_BPS / 10_000;
+        uint256 room = limit > epochPaid ? limit - epochPaid : 0;
+
+        paid = amount;
+        if (paid > room) paid = room;
+        if (paid > sellerAssets) paid = sellerAssets;
+        epochPaid += paid;
         sellerAssets -= paid;
         buyerBalance[buyer] += paid;
         emit PayoffPaid(buyer, amount, paid);

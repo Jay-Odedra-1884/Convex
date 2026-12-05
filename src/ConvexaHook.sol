@@ -35,9 +35,9 @@ import {ConvexityVault} from "./ConvexityVault.sol";
 ///      accumulator (PremiumGrowth), so a position's `net` is positive when it is owed money and
 ///      negative when it owes.
 ///
-///      Known gaps (see docs): margin is checked per position, not aggregated per owner; sellers have no
-///      per-notional coverage limit (payoff is simply capped by the pool's assets); the tick-crossing
-///      loop is not gas-capped.
+///      Known gaps (see docs): sellers have no per-notional coverage limit (payoff is bounded by the vault's
+///      daily payout breaker instead); the tick-crossing loop is not gas-capped; margin is only checked when
+///      liquidity is added, not when the price moves.
 contract ConvexaHook is BaseHook {
     using PoolIdLibrary for PoolKey;
     using StateLibrary for IPoolManager;
@@ -85,6 +85,10 @@ contract ConvexaHook is BaseHook {
     /// @dev Whose vault balance is charged/credited for a position: the NFT owner as of the last
     ///      crystallization. Stored so settlement still works after the NFT is burned.
     mapping(PoolId => mapping(bytes32 positionKey => address)) internal _payer;
+
+    /// @notice Total opted-in liquidity (any range, any pool) attributed to an owner. The prepaid margin is
+    ///         checked against this SUM, so one deposit cannot back unlimited positions.
+    mapping(address => uint256) public optedLiquidityOf;
 
     /// @notice The v4 PositionManager whose NFT owner is the economic owner of a position.
     IERC721 public immutable positionManager;
@@ -211,6 +215,7 @@ contract ConvexaHook is BaseHook {
         p.growthInsideLastX128 = _growth[id].growthInside(p.tickLower, p.tickUpper, tick);
 
         if (_pay(id, positionKey)) {
+            optedLiquidityOf[_payer[id][positionKey]] -= liq;
             _growth[id].updateLiquidity(
                 p.tickLower, p.tickUpper, -SafeCast.toInt128(uint256(liq)), tick, key.tickSpacing
             );
@@ -358,8 +363,12 @@ contract ConvexaHook is BaseHook {
             if (liquidated) emit PositionLiquidated(id, positionKey);
 
             newLiq = (action == ACTION_OPT_OUT || liquidated) ? 0 : poolManager.getPositionLiquidity(id, positionKey);
-            if (newLiq > oldLiq) _requirePrepaid(_resolve(sender, params.salt), newLiq, sqrtPriceX96);
+            if (newLiq > oldLiq) {
+                address payer = oldLiq == 0 ? _resolve(sender, params.salt) : _payer[id][positionKey];
+                _requirePrepaid(payer, optedLiquidityOf[payer] + newLiq - oldLiq, sqrtPriceX96);
+            }
         }
+        _track(id, positionKey, sender, params.salt, oldLiq, newLiq);
 
         _growth[id].updateLiquidity(
             params.tickLower,
@@ -391,8 +400,24 @@ contract ConvexaHook is BaseHook {
             OptedPosition storage p = _optedPositions[id][positionKey];
             uint256 inside = g.growthInside(p.tickLower, p.tickUpper, tick);
             _net[id][positionKey] += PremiumGrowth.netFor(oldLiq, inside, p.growthInsideLastX128);
-            _payer[id][positionKey] = _resolve(p.sender, p.salt);
+            // the NFT may have changed hands: move this position's liquidity to the new owner's margin tally
+            address current = _resolve(p.sender, p.salt);
+            address previous = _payer[id][positionKey];
+            if (current != previous) {
+                optedLiquidityOf[previous] -= oldLiq;
+                optedLiquidityOf[current] += oldLiq;
+                _payer[id][positionKey] = current;
+            }
         }
+    }
+
+    function _track(PoolId id, bytes32 positionKey, address sender, bytes32 salt, uint128 oldLiq, uint128 newLiq)
+        internal
+    {
+        if (oldLiq == newLiq) return;
+        address payer = oldLiq == 0 ? _resolve(sender, salt) : _payer[id][positionKey];
+        if (newLiq > oldLiq) optedLiquidityOf[payer] += newLiq - oldLiq;
+        else optedLiquidityOf[payer] -= oldLiq - newLiq;
     }
 
     /// @dev Moves the crystallized net through the vault. Returns true if the LP owed more than it
@@ -417,9 +442,10 @@ contract ConvexaHook is BaseHook {
     }
 
     /// @dev Margin: the owner must hold enough prepaid balance to cover PREPAID_WINDOW of premium at the
-    ///      CAP rate on this position's notional. Stops a free option (collect payoff, never pay premium).
-    function _requirePrepaid(address payer, uint128 liq, uint160 sqrtPriceX96) internal view {
-        uint256 notional = FullMath.mulDiv(liq, sqrtPriceX96, 2 * 2 ** 96); // currency1
+    ///      CAP rate on ALL of their opted-in liquidity (`totalLiq`). Stops a free option (collect payoff,
+    ///      never pay premium) and stops one deposit from backing unlimited positions.
+    function _requirePrepaid(address payer, uint256 totalLiq, uint160 sqrtPriceX96) internal view {
+        uint256 notional = FullMath.mulDiv(totalLiq, sqrtPriceX96, 2 * 2 ** 96); // currency1
         uint256 needed = FullMath.mulDiv(notional, uint256(pricerParams.capRate) * PREPAID_WINDOW, 1e18);
         if (vault.buyerBalance(payer) < needed) revert InsufficientPrepaid(needed);
     }

@@ -211,5 +211,8 @@ contract PremiumAccrualTest is ConvexaFixture {
             if (lo[i] <= tick && tick < hi[i]) expected += liq[i];
         }
         assertEq(hook.optedActiveLiquidity(poolKey), expected, "active liquidity mismatch");
+        uint256 all;
+        for (uint256 i; i < 4; i++) all += liq[i];
+        assertEq(hook.optedLiquidityOf(address(this)), all, "owner tally mismatch");
     }
 }

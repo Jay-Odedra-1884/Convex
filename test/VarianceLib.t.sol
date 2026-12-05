@@ -14,6 +14,28 @@ contract VarianceLibTest is Test {
         assertEq(n.variance, 0);
     }
 
+    function test_updateInsideMinIntervalIsNoop() public pure {
+        VarianceLib.State memory s = VarianceLib.init(0, 100);
+        VarianceLib.State memory n = VarianceLib.update(s, 800, 159); // 59s < 60s
+        assertEq(int256(n.lastTick), 0);
+        assertEq(n.lastTimestamp, 100);
+        assertEq(n.variance, 0);
+        // the anchor is kept, so the move is counted once the interval has passed
+        VarianceLib.State memory n2 = VarianceLib.update(s, 800, 160);
+        assertEq(int256(n2.lastTick), 800);
+        assertGt(n2.variance, 0);
+    }
+
+    /// A there-and-back inside the interval leaves no trace.
+    function test_roundTripInsideIntervalCancels() public pure {
+        VarianceLib.State memory s = VarianceLib.init(0, 100);
+        s = VarianceLib.update(s, 900, 112); // skipped
+        s = VarianceLib.update(s, 0, 124); // skipped
+        s = VarianceLib.update(s, 0, 160); // accepted: net move is 0
+        assertEq(s.variance, 0);
+        assertEq(s.lastReturnSq, 0);
+    }
+
     function test_noMoveGivesZeroVariance() public pure {
         VarianceLib.State memory n = VarianceLib.update(VarianceLib.init(10, 100), 10, 200);
         assertEq(n.variance, 0);
