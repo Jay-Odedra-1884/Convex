@@ -1,0 +1,634 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Convexa - volatility insurance for Uniswap v4 LPs</title>
+<style>
+  :root {
+    color-scheme: light;
+    --surface-1: #ffffff;
+    --surface-2: #fdeff3;      /* premium light pink */
+    --surface-3: #fff7f9;      /* page wash */
+    --border: #f1dfe6;
+    --border-strong: #efbccb;
+    --grid: #f5e8ed;
+    --text-primary: #17141a;
+    --text-secondary: #6d6571;
+    --accent: #d6336c;         /* single accent: rose */
+    --series-hooked: #d6336c;  /* LP with the hook */
+    --series-plain: #6d6571;   /* LP without the hook (neutral baseline) */
+    --series-sellers: #17141a; /* sellers' pool */
+    --band: #fdeff3;
+    --good: #1a7f4b;
+    --bad: #b3261e;
+    --ease: cubic-bezier(.22,.61,.36,1);
+  }
+  /* light is the default on every device; dark only when the visitor chooses it */
+  :root[data-theme="dark"] {
+    color-scheme: dark;
+    --surface-1: #141115; --surface-2: #1f191f; --surface-3: #191419; --border: #33292f; --border-strong: #5a3a47; --grid: #2a2229;
+    --text-primary: #f6eef1; --text-secondary: #a79fae; --accent: #ff6b9a;
+    --series-hooked: #ff6b9a; --series-plain: #a79fae; --series-sellers: #f6eef1;
+    --band: #2a1b23; --good: #5ee0a0; --bad: #ff8b84;
+  }
+
+  * { box-sizing: border-box; }
+  html { scroll-behavior: smooth; }
+  body { margin: 0; background: var(--surface-1); color: var(--text-primary);
+         font: 17px/1.55 "Inter", "SF Pro Display", "Segoe UI Variable Display", "Segoe UI", system-ui, -apple-system, Roboto, sans-serif;
+         -webkit-font-smoothing: antialiased; }
+  .wrap { max-width: 1120px; margin: 0 auto; padding: 24px 24px 90px; }
+  header { display: flex; align-items: flex-start; justify-content: space-between; gap: 16px; flex-wrap: wrap; }
+  header .actions { display: flex; gap: 8px; flex-wrap: wrap; }
+  a.pillink { display: inline-block; padding: 9px 18px; border: 1px solid var(--border); border-radius: 999px; color: var(--text-primary);
+              text-decoration: none; font-size: 15px; transition: background .25s var(--ease), border-color .25s var(--ease); }
+  a.pillink:hover { background: var(--surface-2); border-color: var(--border-strong); }
+  h1 { font-size: clamp(40px, 6vw, 72px); line-height: .95; margin: 0 0 8px; font-weight: 700; letter-spacing: -.05em; }
+  h1 span { color: var(--accent); }
+  .tag { color: var(--text-secondary); margin: 0; max-width: 56ch; font-size: 18px; }
+  h2 { font-size: clamp(26px, 3vw, 38px); line-height: 1.05; letter-spacing: -.03em; margin: 44px 0 12px; font-weight: 700; }
+  h3 { font-size: 17px; margin: 22px 0 6px; font-weight: 600; letter-spacing: -.01em; }
+  p, li { max-width: 78ch; }
+  a { color: var(--accent); }
+  code, pre { font-family: ui-monospace, SFMono-Regular, Consolas, monospace; font-size: 13.5px; }
+  pre { background: var(--surface-2); border-radius: 18px; padding: 14px 18px; overflow-x: auto; margin: 8px 0 16px; }
+  code { background: var(--surface-2); padding: 1px 6px; border-radius: 6px; }
+  pre code { background: none; padding: 0; }
+
+  button { font: inherit; color: var(--text-primary); background: var(--surface-1); border: 1px solid var(--border);
+           border-radius: 999px; padding: 9px 18px; cursor: pointer;
+           transition: background .25s var(--ease), border-color .25s var(--ease), transform .25s var(--ease), color .25s var(--ease); }
+  button:hover { background: var(--surface-2); border-color: var(--border-strong); }
+  :focus-visible { outline: 2px solid var(--accent); outline-offset: 3px; border-radius: 10px; }
+  button.primary { background: var(--text-primary); border-color: var(--text-primary); color: var(--surface-1); font-weight: 600; }
+  button.primary:hover { background: var(--accent); border-color: var(--accent); color: #fff; transform: translateY(-1px); }
+  button[aria-pressed="true"], .tab[aria-selected="true"] { background: var(--text-primary); border-color: var(--text-primary); color: var(--surface-1); }
+  button[aria-pressed="true"] small { color: var(--border-strong); }
+
+  nav.tabs { display: flex; gap: 8px; flex-wrap: wrap; margin: 28px 0 8px; padding-bottom: 14px; border-bottom: 1px solid var(--border); }
+  .tab { font-weight: 600; }
+  section.panel { display: none; }
+  section.panel.active { display: block; animation: fadein .5s var(--ease) both; }
+  @keyframes fadein { from { opacity: 0; transform: translateY(8px); } to { opacity: 1; transform: none; } }
+  @media (prefers-reduced-motion: reduce) { section.panel.active { animation: none; } * { transition: none !important; } html { scroll-behavior: auto; } }
+
+  .callout { background: var(--surface-2); border-left: 4px solid var(--accent); border-radius: 18px; padding: 16px 20px; margin: 16px 0; max-width: 90ch; }
+  .callout.warn { border-left-color: var(--series-plain); }
+  .grid2 { display: grid; grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); gap: 14px; }
+  .card { background: var(--surface-2); border-radius: 24px; padding: 20px 22px; transition: transform .35s var(--ease); }
+  .card:hover { transform: translateY(-3px); }
+  .card h3 { margin-top: 0; }
+  .card p { margin: 0; color: var(--text-secondary); }
+
+  /* flow diagram */
+  .flow { display: grid; grid-template-columns: repeat(auto-fit, minmax(170px, 1fr)); gap: 12px; margin: 22px 0; counter-reset: s; }
+  .flow .step { position: relative; border: 1px solid var(--border); border-radius: 22px; padding: 18px 16px 14px; background: var(--surface-3); }
+  .flow .step::before { counter-increment: s; content: counter(s); position: absolute; top: -12px; left: 14px; width: 24px; height: 24px;
+        border-radius: 50%; background: var(--accent); color: #fff; font-size: 13px; font-weight: 700; display: grid; place-items: center; }
+  .flow .step b { display: block; margin-bottom: 4px; }
+  .flow .step span { color: var(--text-secondary); font-size: 14.5px; }
+
+  /* simulator */
+  .row { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; margin: 12px 0; }
+  .row .grow { flex: 1 1 200px; }
+  .scn { text-align: left; padding: 10px 18px; border-radius: 22px; }
+  .scn small { display: block; color: var(--text-secondary); font-weight: 400; font-size: 12.5px; }
+  input[type=range] { width: 100%; accent-color: var(--accent); }
+  select { font: inherit; color: var(--text-primary); background: var(--surface-1); border: 1px solid var(--border); border-radius: 999px; padding: 6px 12px; }
+  .narr { border-radius: 24px; padding: 18px 24px; background: var(--surface-2); min-height: 96px; font-size: 18px; letter-spacing: -.01em; }
+  .narr small { display: block; color: var(--text-secondary); font-size: 13px; letter-spacing: .06em; text-transform: uppercase; margin-bottom: 6px; }
+  .notice { color: var(--text-secondary); font-size: 15px; margin: 10px 0 0; }
+  .stats { display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: 12px; margin: 16px 0; }
+  .stat { border: 1px solid var(--border); border-radius: 24px; padding: 14px 18px; background: var(--surface-1); }
+  .stat .k { color: var(--text-secondary); font-size: 13.5px; }
+  .stat .v { font-size: 24px; font-weight: 700; letter-spacing: -.03em; font-variant-numeric: tabular-nums; line-height: 1.2; }
+  .stat .s { color: var(--text-secondary); font-size: 12.5px; }
+  .pos { color: var(--good); } .neg { color: var(--bad); }
+  .chartbox { position: relative; border: 1px solid var(--border); border-radius: 28px; padding: 14px 14px 6px; margin: 14px 0; background: var(--surface-3); }
+  .chartbox h3 { margin: 4px 8px 0; font-size: 16px; }
+  .chartbox .sub { margin: 0 8px 6px; color: var(--text-secondary); font-size: 14px; }
+  .legend { display: flex; gap: 18px; flex-wrap: wrap; margin: 2px 8px 6px; font-size: 14px; }
+  .legend i { display: inline-block; width: 20px; height: 3px; border-radius: 2px; vertical-align: middle; margin-right: 8px; }
+  svg text { fill: var(--text-secondary); font-size: 12px; font-family: inherit; }
+  svg text.lab { fill: var(--text-primary); font-weight: 600; }
+  .tip { position: absolute; pointer-events: none; background: var(--surface-1); border: 1px solid var(--border-strong); border-radius: 16px;
+         padding: 10px 12px; font-size: 13px; box-shadow: 0 8px 24px rgba(23,20,26,.08); display: none; z-index: 5; min-width: 176px; }
+  .tip .t { color: var(--text-secondary); margin-bottom: 4px; }
+  .tip .r { display: flex; align-items: center; gap: 6px; justify-content: space-between; }
+  .tip .r b { font-variant-numeric: tabular-nums; }
+  .tip .key { display: inline-block; width: 12px; height: 3px; border-radius: 2px; margin-right: 8px; vertical-align: middle; }
+  table { border-collapse: collapse; width: 100%; font-size: 14px; font-variant-numeric: tabular-nums; }
+  th, td { text-align: right; padding: 7px 10px; border-bottom: 1px solid var(--grid); }
+  th:first-child, td:first-child { text-align: left; }
+  th { color: var(--text-secondary); font-weight: 600; position: sticky; top: 0; background: var(--surface-1); }
+  .scroll { max-height: 260px; overflow: auto; border: 1px solid var(--border); border-radius: 20px; }
+  details { margin: 12px 0; border-top: 1px solid var(--border); padding-top: 12px; }
+  summary { cursor: pointer; font-weight: 600; }
+  .params { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 12px 22px; margin: 12px 0; }
+  .params label { display: block; font-size: 14px; color: var(--text-secondary); }
+  .params label b { color: var(--text-primary); font-variant-numeric: tabular-nums; }
+  .timeline { border-left: 3px solid var(--accent); margin: 12px 0 20px 6px; padding-left: 20px; }
+  .timeline .t { font-weight: 700; color: var(--accent); }
+  dl dt { font-weight: 700; margin-top: 12px; } dl dd { margin: 2px 0 0 0; max-width: 78ch; color: var(--text-secondary); }
+  @media (max-width: 600px) { .stat .v { font-size: 22px; } }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header>
+    <div>
+      <h1>Convex<span>a</span></h1>
+      <p class="tag">Volatility insurance for Uniswap v4 liquidity providers, built into the pool itself as a v4 hook.</p>
+    </div>
+    <div class="actions"><a class="pillink" href="landing.html">Home</a><button id="themeBtn" aria-label="Toggle light and dark theme">Toggle theme</button></div>
+  </header>
+
+  <nav class="tabs" role="tablist" aria-label="Sections">
+    <button class="tab" role="tab" id="t-about" aria-controls="p-about" aria-selected="true">1. What is this?</button>
+    <button class="tab" role="tab" id="t-sim" aria-controls="p-sim" aria-selected="false">2. Live simulator</button>
+    <button class="tab" role="tab" id="t-script" aria-controls="p-script" aria-selected="false">3. Judge script (3 min)</button>
+    <button class="tab" role="tab" id="t-run" aria-controls="p-run" aria-selected="false">4. Run it yourself</button>
+  </nav>
+
+  <!-- ===================================================== 1. ABOUT -->
+  <section class="panel active" id="p-about" role="tabpanel" aria-labelledby="t-about">
+    <h2>The 30-second version</h2>
+    <p>When you provide liquidity on Uniswap, arbitrage traders make money from you every time the price moves fast: they buy from
+       the pool just before it is repriced. LPs lose real money this way (the research name is <b>LVR</b>, loss-versus-rebalancing),
+       and nothing in Uniswap protects against it. Fees are the only compensation, and in violent markets they are not enough.</p>
+    <p><b>Convexa is a Uniswap v4 hook that sells LPs volatility insurance, inside the pool.</b> A calm market costs the LP almost
+       nothing. When the market gets violent, the LP is paid out. The price of the insurance is computed from the pool's own
+       swaps, so it needs no external oracle.</p>
+
+    <div class="callout">
+      <b>Think of car insurance.</b> The LP is the driver. The <b>premium</b> is a small steady payment that rises when the roads get
+      dangerous. The <b>payoff</b> is the claim paid after a crash. The <b>sellers</b> are the insurers: they put money in a shared pool,
+      earn the premiums, and pay the claims.
+    </div>
+
+    <h2>How it works, step by step</h2>
+    <div class="flow">
+      <div class="step"><b>Watch every swap</b><span>After each trade the hook reads how far the price moved, measured in ticks (1 tick = 0.01%).</span></div>
+      <div class="step"><b>Measure volatility</b><span>It keeps a running estimate of recent volatility in one storage slot. Wash trading inside a minute cancels out.</span></div>
+      <div class="step"><b>Price the insurance</b><span>Calm market: tiny premium. Wild market: higher premium, always between a floor and a cap.</span></div>
+      <div class="step"><b>LPs pay, sellers earn</b><span>LPs who opt in pay the premium while their liquidity is in range. It goes to the sellers' pool.</span></div>
+      <div class="step"><b>Pay on big moves</b><span>When the price moves sharply, the hook pays opted-in LPs a payoff from the sellers' pool, about what they lost to arbitrage.</span></div>
+    </div>
+
+    <h2>The pieces (all in <code>src/</code>)</h2>
+    <div class="grid2">
+      <div class="card"><h3>ConvexaHook.sol</h3><p>The hook. Runs on every swap and every liquidity change. Tracks opted-in LPs, charges premium, credits payoff, liquidates LPs who cannot pay.</p></div>
+      <div class="card"><h3>VarianceLib.sol</h3><p>Turns tick movement into a volatility estimate. One storage slot, no oracle, anti wash-trading built in.</p></div>
+      <div class="card"><h3>Pricer.sol</h3><p>Premium rate = 0.5 x variance, clamped between a floor and a cap. The 0.5 is the fair price of gamma.</p></div>
+      <div class="card"><h3>PremiumGrowth.sol</h3><p>The accounting. Same trick Uniswap uses for fees, so only in-range liquidity pays or earns, and it costs gas only when a swap crosses a boundary.</p></div>
+      <div class="card"><h3>ConvexityVault.sol</h3><p>Holds the money. Sellers share a pool; LPs keep a prepaid balance. Withdrawals are delayed one day, and payoffs are capped at 10% of the pool per day.</p></div>
+      <div class="card"><h3>70+ automated tests</h3><p>Including fuzz tests, an attack simulation, and tests that fail on purpose when the safety logic is removed.</p></div>
+    </div>
+
+    <h2>Words you will hear</h2>
+    <dl>
+      <dt>LP (liquidity provider)</dt><dd>Someone who deposits two tokens into a pool so others can trade, earning a fee on each trade.</dd>
+      <dt>Hook</dt><dd>A contract attached to a Uniswap v4 pool that runs custom code before or after swaps and liquidity changes.</dd>
+      <dt>Volatility / variance</dt><dd>How violently the price moves. Variance is the squared version of the same idea and is what the contract measures.</dd>
+      <dt>LVR / impermanent loss</dt><dd>What an LP loses to arbitrageurs when the price moves. Convexa's payoff is sized to offset the volatility part of this.</dd>
+      <dt>Gamma / convexity</dt><dd>The reason the loss exists: an LP's position is effectively "short" volatility. Buying convexity cancels that.</dd>
+    </dl>
+
+    <h2>What to be honest about</h2>
+    <div class="callout warn">
+      <ul>
+        <li><b>It is insurance, not free money.</b> Premium is priced at fair value, so over a long time the LP pays about what it receives. What changes is <i>when</i> and <i>how predictably</i>: a sudden loss becomes a smooth cost. In the flash-crash demo the hooked LP is protected at the bottom and pays the premium back over the following hours.</li>
+        <li><b>It does not hedge direction.</b> If the price just drifts down, the LP still has impermanent loss. The "slow trend" scenario shows this.</li>
+        <li><b>Sellers need a reason to show up.</b> Today they earn the fair premium only. A real deployment would add a markup, which is a small parameter to add next.</li>
+        <li><b>A known attack was found and fixed</b> (wash trading to farm payoffs). A residual version still exists in pools where nobody arbitrages; the daily payout cap bounds it. Not audited.</li>
+        <li><b>The simulator uses synthetic prices.</b> The contract maths is ported line by line and checked against the contract tests by a script, but fees and loss-to-arbitrage are modelled.</li>
+      </ul>
+    </div>
+  </section>
+
+  <!-- ===================================================== 2. SIMULATOR -->
+  <section class="panel" id="p-sim" role="tabpanel" aria-labelledby="t-sim">
+    <h2>Live simulator</h2>
+    <p class="notice" style="margin-top:0">Two identical $100k LPs sit in the same pool. One is <b style="color:var(--series-plain)">plain</b>. The other opted in to Convexa, so it is the <b style="color:var(--series-hooked)">hooked</b> LP. Pick a market and press play.
+       The simulator runs the same formulas as the Solidity contracts on a synthetic price path; fees and loss-to-arbitrage (LVR) are modelled.</p>
+
+    <div class="row" id="scnRow" role="group" aria-label="Scenario"></div>
+
+    <div class="row">
+      <button class="primary" id="playBtn">Play</button>
+      <button id="stepBtn" aria-label="Advance one minute">Step</button>
+      <button id="resetBtn">Reset</button>
+      <label>Speed
+        <select id="speed"><option value="1">1x</option><option value="3" selected>3x</option><option value="10">10x</option><option value="30">30x</option></select>
+      </label>
+      <span class="grow"><input type="range" id="scrub" min="0" max="240" value="0" aria-label="Scrub through time"></span>
+      <span id="clock" style="min-width:10ch;text-align:right;font-variant-numeric:tabular-nums"></span>
+    </div>
+
+    <div class="narr" aria-live="polite"><small id="narrHead">What is the hook doing right now?</small><span id="narr"></span></div>
+    <p class="notice" id="scnNotice"></p>
+
+    <div class="stats" id="stats"></div>
+
+    <div class="chartbox">
+      <h3>ETH price and the LP's range</h3>
+      <p class="sub">While the price is inside the shaded band, the LP's liquidity is active and exposed to volatility.</p>
+      <div id="chPrice"></div>
+    </div>
+
+    <div class="chartbox">
+      <h3>Cumulative profit and loss of each LP</h3>
+      <p class="sub">Fees earned minus loss to arbitrageurs (LVR); the hooked LP also pays premium and receives payoffs. Higher is better.</p>
+      <div class="legend" aria-hidden="false">
+        <span><i style="background:var(--series-plain)"></i>Plain LP</span>
+        <span><i style="background:var(--series-hooked)"></i>Hooked LP (Convexa)</span>
+      </div>
+      <div id="chPnl"></div>
+    </div>
+
+    <div class="chartbox">
+      <h3>The other side: the sellers' pool</h3>
+      <p class="sub">Sellers earn the premium and pay the payoff. Their profit or loss, in dollars.</p>
+      <div id="chSell"></div>
+    </div>
+
+    <details>
+      <summary>Change the settings</summary>
+      <div class="params" id="params"></div>
+      <p class="notice">The hook parameters (k, floor, cap, 60 s interval, 10% daily cap) match the deploy script. Changing the settings re-runs the simulation.</p>
+    </details>
+
+    <details>
+      <summary>Key moments</summary>
+      <div class="scroll"><table><thead><tr><th>Time</th><th>ETH price</th><th>What happened</th><th>Payoff to hooked LP</th></tr></thead><tbody id="events"></tbody></table></div>
+    </details>
+
+    <details>
+      <summary>Show the numbers as a table</summary>
+      <div class="scroll"><table><thead><tr><th>Minute</th><th>ETH</th><th>Plain LP</th><th>Hooked LP</th><th>Premium paid</th><th>Payoff received</th><th>Volatility</th></tr></thead><tbody id="rows"></tbody></table></div>
+    </details>
+  </section>
+
+  <!-- ===================================================== 3. JUDGE SCRIPT -->
+  <section class="panel" id="p-script" role="tabpanel" aria-labelledby="t-script">
+    <h2>A 3-minute walk-through for the judges</h2>
+    <p>Open the <b>Live simulator</b> tab on <b>Flash crash</b> before you start. Say the words in the quote marks; do the actions in brackets.</p>
+
+    <div class="timeline">
+      <div class="t">0:00 - 0:30 &nbsp; The problem</div>
+      <p>"If you provide liquidity on Uniswap, arbitrage traders take money from you every time the price moves fast. Researchers call it loss-versus-rebalancing. Fees are the only compensation and in a crash they do not cover it. Today an LP has no way to protect against this, and no one can take the other side."</p>
+    </div>
+    <div class="timeline">
+      <div class="t">0:30 - 1:00 &nbsp; The idea</div>
+      <p>"We built volatility insurance as a Uniswap v4 hook. LPs pay a small premium that rises with volatility. When the market jumps, they get paid. The hook measures volatility from the pool's own swaps, so there is no oracle, and everything settles inside the swap itself."</p>
+    </div>
+    <div class="timeline">
+      <div class="t">1:00 - 2:15 &nbsp; Live demo</div>
+      <p>[Press <b>Play</b> on <b>Flash crash</b>.] "Two identical LPs, same pool. Orange has nothing. Blue opted in."</p>
+      <p>[When the price drops.] "ETH falls fourteen percent in six minutes. Watch the orange LP: it falls off a cliff as arbitrageurs take their money. The blue LP gets paid by the sellers' pool at the same moment. Look at the box at the top, it explains each step in plain English."</p>
+      <p>[Point at the stat cards.] "At the bottom, the plain LP is down about three hundred dollars; the hooked LP is up. Afterwards the hooked LP pays the premium back over the next hours, so it is insurance, not free money. That smoothing is the point."</p>
+      <p>[Click <b>Whipsaw</b>.] "Here the price ends exactly where it started, so impermanent loss is zero, yet the plain LP is bled by arbitrage on every swing. And look: the premium hits its cap, so the hooked LP's worst-case cost is bounded."</p>
+      <p>[Click <b>Slow trend down</b>.] "And to be honest about the limits: a smooth drift is not volatility, so the hook barely matters. It hedges volatility, not direction."</p>
+    </div>
+    <div class="timeline">
+      <div class="t">2:15 - 2:45 &nbsp; Safety and proof</div>
+      <p>"We tried to break it. We found a wash-trading attack where an LP moves the price itself to farm payoffs, and fixed it with a net-displacement rule and a daily payout cap. We have over seventy automated tests, including fuzz tests, and we deliberately break the safety logic to prove the tests catch it. Gas overhead is about nineteen percent on a swap with no opted-in liquidity."</p>
+    </div>
+    <div class="timeline">
+      <div class="t">2:45 - 3:00 &nbsp; Why it matters for Uniswap</div>
+      <p>"It makes LPing safer in exactly the markets where LPs leave. It shows hooks as real financial primitives. And it is composable: any pool can adopt it, and other protocols can hedge against it."</p>
+    </div>
+
+    <h2>Questions you will probably get</h2>
+    <dl>
+      <dt>Where does the payoff money come from?</dt>
+      <dd>From the sellers' pool: people who deposit collateral and earn the premium. A daily cap limits payouts to 10% of the pool, and the excess is deferred, not lost.</dd>
+      <dt>Why would anyone sell insurance?</dt>
+      <dd>For the premium. Today it is priced at fair value; for a real launch we would add a small markup so sellers earn a risk premium. The vault, withdrawal delay and payout cap are already built.</dd>
+      <dt>Do you need an oracle?</dt>
+      <dd>No. Volatility comes from tick movement in <code>afterSwap</code>. We damp manipulation with a 60-second minimum between observations, a 1000-tick cap per observation, and an hourly moving average.</dd>
+      <dt>Can someone manipulate it?</dt>
+      <dd>We tested it. A naive wash trade used to profit; now it pays nothing and loses money. A patient attacker in a pool with no arbitrageurs can still profit a little, bounded by the daily cap. We list this openly.</dd>
+      <dt>What if an LP cannot pay the premium?</dt>
+      <dd>LPs keep a prepaid balance and must hold margin for all their positions. If it runs out, their position is removed from the market and the leftover debt stays recorded.</dd>
+      <dt>Is this audited? Is it live?</dt>
+      <dd>Not audited. It is built and tested on a local chain; the demo here runs the same maths in the browser. Testnet deployment is the next step.</dd>
+      <dt>What does it cost in gas?</dt>
+      <dd>About 127k gas for a plain swap, about 151k with our hook and no opted-in LPs, about 199k with one opted-in position.</dd>
+      <dt>Why does it not just make LPs profitable?</dt>
+      <dd>Because that would require someone to lose. It converts a random, large loss into a priced, smooth cost and creates a market where someone is paid to hold the risk.</dd>
+    </dl>
+  </section>
+
+  <!-- ===================================================== 4. RUN -->
+  <section class="panel" id="p-run" role="tabpanel" aria-labelledby="t-run">
+    <h2>Run it yourself</h2>
+    <p>Everything below runs on your computer. Open a terminal in the project folder.</p>
+
+    <h3>1. This page</h3>
+    <p>Double-click <code>frontend/index.html</code>. No install, no internet needed.</p>
+    <p>To prove the simulator uses the contract's maths:</p>
+    <pre><code>node frontend/verify-port.mjs</code></pre>
+
+    <h3>2. The real contracts</h3>
+    <p>You need <a href="https://book.getfoundry.sh/">Foundry</a>. Then:</p>
+    <pre><code>forge build
+forge test                     # all the tests</code></pre>
+
+    <h3>3. The real-contract demo (what to show on stage)</h3>
+    <p>This puts a plain LP and a hooked LP in a real Uniswap v4 pool, runs a crash through the real contracts, and prints the result:</p>
+    <pre><code>forge test --match-contract Demo -vv</code></pre>
+
+    <h3>4. Gas cost and the attack test</h3>
+    <pre><code>forge test --match-contract GasBench -vv
+forge test --match-contract Attacks -vv</code></pre>
+
+    <h3>If something does not work</h3>
+    <ul>
+      <li><code>forge: command not found</code>: open a new terminal (the installer changes your PATH), or run <code>~/.foundry/bin/forge</code>.</li>
+      <li>Missing files under <code>lib/</code>: run <code>git submodule update --init --recursive</code>.</li>
+    </ul>
+  </section>
+</div>
+
+<script src="engine.js"></script>
+<script>
+(function () {
+  'use strict';
+  const C = window.Convexa;
+  const $ = (id) => document.getElementById(id);
+  const cssv = (n) => getComputedStyle(document.documentElement).getPropertyValue(n).trim();
+
+  // ------------------------------------------------------------- tabs & theme
+  const tabs = ['about', 'sim', 'script', 'run'];
+  function showTab(name) {
+    tabs.forEach((t) => {
+      $('t-' + t).setAttribute('aria-selected', String(t === name));
+      $('p-' + t).classList.toggle('active', t === name);
+    });
+    if (name === 'sim') render();
+    history.replaceState(null, '', '#' + name);
+  }
+  tabs.forEach((t) => $('t-' + t).addEventListener('click', () => showTab(t)));
+  $('themeBtn').addEventListener('click', () => {
+    const cur = document.documentElement.getAttribute('data-theme') ||
+      'light';
+    document.documentElement.setAttribute('data-theme', cur === 'dark' ? 'light' : 'dark');
+    render();
+  });
+
+  // ------------------------------------------------------------- state
+  const settings = { deposit: 100000, rangePct: 20, sellerPool: 250000, k: 0.5, capPerHour: 0.36, organic: 2 };
+  let scenarioKey = 'flash', sim = null, cursor = 0, timer = null;
+
+  function runSim() {
+    const sc = C.SCENARIOS[scenarioKey];
+    const prices = C.buildPath(sc.segments, C.DEFAULTS.startPrice, sc.seed);
+    sim = C.simulate(prices, {
+      deposit: settings.deposit, rangePct: settings.rangePct / 100, sellerPool: settings.sellerPool,
+      k: settings.k, capRate: settings.capPerHour / 100 / 3600, organicVolumeMultiple: settings.organic,
+    });
+    $('scrub').max = String(sim.steps.length - 1);
+    $('scnNotice').textContent = sc.notice;
+  }
+
+  // ------------------------------------------------------------- formatting
+  const usd = C.fmtUsd;
+  const signed = (x) => (x >= 0 ? '+' : '-') + usd(Math.abs(x));
+  const cls = (x) => (x > 0.005 ? 'pos' : x < -0.005 ? 'neg' : '');
+  function clock(t) { const m = Math.round(t / 60); return Math.floor(m / 60) + 'h ' + String(m % 60).padStart(2, '0') + 'm'; }
+  function niceTicks(lo, hi, n) {
+    const span = hi - lo || 1, raw = span / n, mag = Math.pow(10, Math.floor(Math.log10(raw)));
+    const step = [1, 2, 2.5, 5, 10].map((m) => m * mag).find((s) => s >= raw) || mag * 10;
+    const out = []; for (let v = Math.ceil(lo / step) * step; v <= hi + 1e-9; v += step) out.push(v); return out;
+  }
+
+  // ------------------------------------------------------------- charts (SVG)
+  const tip = {};
+  function chart(el, cfg) {
+    el.textContent = '';
+    const W = Math.max(320, el.clientWidth || 640), H = cfg.height;
+    const m = { l: 64, r: cfg.rightPad || 110, t: 10, b: 26 };
+    const n = cfg.n, iw = W - m.l - m.r, ih = H - m.t - m.b;
+    const X = (i) => m.l + (i / (n - 1)) * iw;
+    const Y = (v) => m.t + (1 - (v - cfg.yMin) / (cfg.yMax - cfg.yMin)) * ih;
+    const NS = 'http://www.w3.org/2000/svg';
+    const svg = document.createElementNS(NS, 'svg');
+    svg.setAttribute('viewBox', '0 0 ' + W + ' ' + H); svg.setAttribute('width', W); svg.setAttribute('height', H);
+    svg.setAttribute('role', 'img'); svg.setAttribute('aria-label', cfg.aria);
+    const add = (name, attrs, text) => {
+      const e = document.createElementNS(NS, name);
+      for (const k in attrs) e.setAttribute(k, attrs[k]);
+      if (text != null) e.textContent = text;
+      svg.appendChild(e); return e;
+    };
+    const grid = cssv('--grid'), surf = cssv('--surface-1');
+    niceTicks(cfg.yMin, cfg.yMax, 4).forEach((v) => {
+      add('line', { x1: m.l, x2: W - m.r, y1: Y(v), y2: Y(v), stroke: grid, 'stroke-width': 1 });
+      add('text', { x: m.l - 8, y: Y(v) + 4, 'text-anchor': 'end' }, cfg.yFmt(v));
+    });
+    const hours = (cfg.times[n - 1] / 3600);
+    for (let h = 0; h <= hours + 1e-9; h += hours > 6 ? 2 : 1) {
+      const i = Math.min(n - 1, Math.round((h * 3600) / (cfg.times[1] - cfg.times[0])));
+      add('text', { x: X(i), y: H - 7, 'text-anchor': 'middle' }, h + 'h');
+    }
+    if (cfg.band) {
+      const y1 = Y(cfg.band.hi), y2 = Y(cfg.band.lo);
+      add('rect', { x: m.l, y: Math.min(y1, y2), width: iw, height: Math.abs(y2 - y1), fill: cssv('--band') });
+      add('text', { x: W - m.r + 6, y: Math.min(y1, y2) + 12 }, 'range ' + cfg.yFmt(cfg.band.hi));
+      add('text', { x: W - m.r + 6, y: Math.max(y1, y2) - 4 }, 'range ' + cfg.yFmt(cfg.band.lo));
+    }
+    if (cfg.zero) add('line', { x1: m.l, x2: W - m.r, y1: Y(0), y2: Y(0), stroke: cssv('--text-secondary'), 'stroke-width': 1 });
+
+    const upto = Math.min(cfg.upto, n - 1), ends = [];
+    cfg.series.forEach((s) => {
+      let d = '';
+      for (let i = 0; i <= upto; i++) d += (i ? 'L' : 'M') + X(i).toFixed(1) + ' ' + Y(s.values[i]).toFixed(1);
+      add('path', { d, fill: 'none', stroke: s.color, 'stroke-width': 2, 'stroke-linejoin': 'round', 'stroke-linecap': 'round' });
+      add('circle', { cx: X(upto), cy: Y(s.values[upto]), r: 4.5, fill: s.color, stroke: surf, 'stroke-width': 2 });
+      ends.push({ y: Y(s.values[upto]), text: s.label(s.values[upto]), color: s.color });
+    });
+    // direct labels at the cursor, nudged apart
+    ends.sort((a, b) => a.y - b.y);
+    for (let i = 1; i < ends.length; i++) if (ends[i].y - ends[i - 1].y < 15) ends[i].y = ends[i - 1].y + 15;
+    ends.forEach((e) => {
+      add('line', { x1: W - m.r + 2, x2: W - m.r + 12, y1: e.y, y2: e.y, stroke: e.color, 'stroke-width': 3 });
+      add('text', { x: W - m.r + 16, y: e.y + 4, class: 'lab' }, e.text);
+    });
+
+    // hover layer
+    const cross = add('line', { y1: m.t, y2: H - m.b, stroke: cssv('--text-secondary'), 'stroke-width': 1, visibility: 'hidden' });
+    const hit = add('rect', { x: m.l, y: m.t, width: iw, height: ih, fill: 'transparent', style: 'cursor:crosshair' });
+    el.appendChild(svg);
+    let t = el.querySelector('.tip');
+    if (!t) { t = document.createElement('div'); t.className = 'tip'; el.appendChild(t); }
+    hit.addEventListener('pointermove', (ev) => {
+      const r = svg.getBoundingClientRect();
+      const px = (ev.clientX - r.left) * (W / r.width);
+      const i = Math.max(0, Math.min(upto, Math.round(((px - m.l) / iw) * (n - 1))));
+      cross.setAttribute('x1', X(i)); cross.setAttribute('x2', X(i)); cross.setAttribute('visibility', 'visible');
+      t.textContent = '';
+      const head = document.createElement('div'); head.className = 't'; head.textContent = clock(cfg.times[i]); t.appendChild(head);
+      cfg.series.forEach((s) => {
+        const row = document.createElement('div'); row.className = 'r';
+        const nm = document.createElement('span'); const key = document.createElement('span');
+        key.className = 'key'; key.style.background = s.color; nm.appendChild(key); nm.appendChild(document.createTextNode(s.name));
+        const v = document.createElement('b'); v.textContent = s.label(s.values[i]);
+        row.appendChild(nm); row.appendChild(v); t.appendChild(row);
+      });
+      t.style.display = 'block';
+      const left = (X(i) + 14) * (r.width / W) + 10;
+      t.style.left = (left + 190 > el.clientWidth ? left - 214 : left) + 'px'; t.style.top = '8px';
+    });
+    hit.addEventListener('pointerleave', () => { t.style.display = 'none'; cross.setAttribute('visibility', 'hidden'); });
+    hit.addEventListener('click', (ev) => {
+      const r = svg.getBoundingClientRect(); const px = (ev.clientX - r.left) * (W / r.width);
+      setCursor(Math.max(0, Math.min(n - 1, Math.round(((px - m.l) / iw) * (n - 1)))));
+    });
+  }
+
+  // ------------------------------------------------------------- render
+  function stat(k, v, sub, c) {
+    const d = document.createElement('div'); d.className = 'stat';
+    const a = document.createElement('div'); a.className = 'k'; a.textContent = k;
+    const b = document.createElement('div'); b.className = 'v ' + (c || ''); b.textContent = v;
+    const s = document.createElement('div'); s.className = 's'; s.textContent = sub || '';
+    d.appendChild(a); d.appendChild(b); d.appendChild(s); return d;
+  }
+
+  function render() {
+    if (!sim || !$('p-sim').classList.contains('active')) return;
+    const S = sim.steps, n = S.length, st = S[cursor], prev = S[Math.max(0, cursor - 1)];
+    $('scrub').value = String(cursor);
+    $('clock').textContent = clock(st.t);
+    $('playBtn').textContent = timer ? 'Pause' : (cursor >= n - 1 ? 'Replay' : 'Play');
+
+    const narr = C.narrate(st, cursor ? prev : null, sim.p);
+    $('narr').textContent = cursor === 0 ? 'Press Play. Two identical LPs start with $' + settings.deposit.toLocaleString('en-US') + ' each, in a range of +/-' + settings.rangePct + '% around the starting ETH price.' : narr;
+
+    let minP = 0, minH = 0;
+    for (let i = 0; i <= cursor; i++) { minP = Math.min(minP, S[i].plain); minH = Math.min(minH, S[i].hooked); }
+    const box = $('stats'); box.textContent = '';
+    box.appendChild(stat('Plain LP profit/loss', signed(st.plain), 'fees minus loss to arbitrageurs', cls(st.plain)));
+    box.appendChild(stat('Hooked LP profit/loss', signed(st.hooked), 'also pays premium, gets payoffs', cls(st.hooked)));
+    box.appendChild(stat('Hook advantage', signed(st.hooked - st.plain), 'hooked minus plain', cls(st.hooked - st.plain)));
+    box.appendChild(stat('Lowest point so far', usd(minP) + ' vs ' + usd(minH), 'plain vs hooked', ''));
+    box.appendChild(stat('Premium paid / payoff received', usd(st.cum.premium) + ' / ' + usd(st.cum.payoff), 'by the hooked LP so far', ''));
+    box.appendChild(stat('Market volatility now', st.annVol.toFixed(0) + '%', 'annualised, measured by the hook', ''));
+    box.appendChild(stat('Premium rate now', (st.ratePerDay * 100).toFixed(3) + '% / day', 'of the LP\'s notional', ''));
+    box.appendChild(stat('Sellers\' pool profit/loss', signed(st.sellers), 'the other side of the trade', cls(st.sellers)));
+
+    const times = S.map((s) => s.t);
+    const pr = S.map((s) => s.price);
+    const pMin = Math.min(...pr, sim.Pa) * 0.995, pMax = Math.max(...pr, sim.Pb) * 1.005;
+    chart($('chPrice'), {
+      n, upto: cursor, times, height: 200, yMin: pMin, yMax: pMax, aria: 'ETH price over time with the LP range shaded',
+      yFmt: (v) => '$' + Math.round(v).toLocaleString('en-US'), band: { lo: sim.Pa, hi: sim.Pb },
+      series: [{ name: 'ETH price', color: cssv('--text-secondary'), values: pr, label: (v) => '$' + Math.round(v).toLocaleString('en-US') }],
+    });
+    const all = S.flatMap((s) => [s.plain, s.hooked]);
+    let lo = Math.min(...all, 0), hi = Math.max(...all, 0); const pad = (hi - lo) * 0.1 || 1; lo -= pad; hi += pad;
+    chart($('chPnl'), {
+      n, upto: cursor, times, height: 260, yMin: lo, yMax: hi, zero: true, aria: 'Cumulative profit and loss of the plain LP and the hooked LP',
+      yFmt: (v) => signed(v).replace('+$0', '$0'),
+      series: [
+        { name: 'Plain LP', color: cssv('--series-plain'), values: S.map((s) => s.plain), label: (v) => 'Plain ' + signed(v) },
+        { name: 'Hooked LP', color: cssv('--series-hooked'), values: S.map((s) => s.hooked), label: (v) => 'Hooked ' + signed(v) },
+      ],
+    });
+    const sv = S.map((s) => s.sellers);
+    let slo = Math.min(...sv, 0), shi = Math.max(...sv, 0); const sp = (shi - slo) * 0.15 || 1; slo -= sp; shi += sp;
+    chart($('chSell'), {
+      n, upto: cursor, times, height: 170, yMin: slo, yMax: shi, zero: true, aria: 'Profit and loss of the sellers pool over time',
+      yFmt: (v) => signed(v).replace('+$0', '$0'),
+      series: [{ name: 'Sellers\' pool', color: cssv('--series-sellers'), values: sv, label: (v) => 'Sellers ' + signed(v) }],
+    });
+
+    // key moments + table
+    const ev = $('events'); ev.textContent = '';
+    const moments = [];
+    for (let i = 1; i <= cursor; i++) {
+      const s = S[i];
+      if (s.payoff > 1) moments.push([s, 'Sharp move: the hook paid the hooked LP']);
+      else if (S[i - 1].inRange !== s.inRange) moments.push([s, s.inRange ? 'Price back inside the LP range' : 'Price left the LP range']);
+    }
+    moments.slice(-12).forEach(([s, text]) => {
+      const tr = document.createElement('tr');
+      [clock(s.t), '$' + Math.round(s.price).toLocaleString('en-US'), text, s.payoff > 1 ? usd(s.payoff) : '-'].forEach((c, j) => {
+        const td = document.createElement('td'); td.textContent = c; if (j === 2) td.style.textAlign = 'left'; tr.appendChild(td);
+      });
+      ev.appendChild(tr);
+    });
+    if (!moments.length) { const tr = document.createElement('tr'); const td = document.createElement('td'); td.colSpan = 4; td.textContent = 'Nothing yet.'; tr.appendChild(td); ev.appendChild(tr); }
+    const rows = $('rows'); rows.textContent = '';
+    for (let i = 0; i <= cursor; i += 10) {
+      const s = S[i], tr = document.createElement('tr');
+      [String(i), '$' + Math.round(s.price).toLocaleString('en-US'), signed(s.plain), signed(s.hooked), usd(s.cum.premium), usd(s.cum.payoff), s.annVol.toFixed(0) + '%']
+        .forEach((c) => { const td = document.createElement('td'); td.textContent = c; tr.appendChild(td); });
+      rows.appendChild(tr);
+    }
+  }
+
+  // ------------------------------------------------------------- controls
+  function setCursor(i) { cursor = Math.max(0, Math.min(sim.steps.length - 1, i)); render(); }
+  function stop() { if (timer) { clearInterval(timer); timer = null; } }
+  function play() {
+    if (timer) { stop(); render(); return; }
+    if (cursor >= sim.steps.length - 1) cursor = 0;
+    timer = setInterval(() => {
+      cursor = Math.min(sim.steps.length - 1, cursor + Number($('speed').value));
+      if (cursor >= sim.steps.length - 1) stop();
+      render();
+    }, 80);
+    render();
+  }
+  $('playBtn').addEventListener('click', play);
+  $('stepBtn').addEventListener('click', () => { stop(); setCursor(cursor + 1); });
+  $('resetBtn').addEventListener('click', () => { stop(); setCursor(0); });
+  $('scrub').addEventListener('input', (e) => { stop(); setCursor(Number(e.target.value)); });
+
+  function buildScenarios() {
+    const row = $('scnRow'); row.textContent = '';
+    Object.entries(C.SCENARIOS).forEach(([key, sc]) => {
+      const b = document.createElement('button'); b.className = 'scn'; b.setAttribute('aria-pressed', String(key === scenarioKey));
+      const t = document.createElement('b'); t.textContent = sc.title; const s = document.createElement('small'); s.textContent = sc.blurb;
+      b.appendChild(t); b.appendChild(s);
+      b.addEventListener('click', () => { stop(); scenarioKey = key; runSim(); cursor = 0; buildScenarios(); render(); play(); });
+      row.appendChild(b);
+    });
+  }
+
+  function buildParams() {
+    const defs = [
+      ['deposit', 'LP deposit (USD)', 10000, 1000000, 10000, (v) => '$' + v.toLocaleString('en-US')],
+      ['rangePct', 'LP range (+/- % around the price)', 5, 50, 1, (v) => v + '%'],
+      ['sellerPool', 'Sellers\' pool (USD)', 20000, 1000000, 10000, (v) => '$' + v.toLocaleString('en-US')],
+      ['k', 'Premium multiplier k (0.5 = fair)', 0.2, 1.5, 0.05, (v) => v.toFixed(2)],
+      ['capPerHour', 'Premium cap (% of notional per hour)', 0.05, 1, 0.01, (v) => v.toFixed(2) + '%'],
+      ['organic', 'Normal trading volume per day (x deposit)', 0, 6, 0.5, (v) => v + 'x'],
+    ];
+    const box = $('params'); box.textContent = '';
+    defs.forEach(([key, label, min, max, step, fmt]) => {
+      const l = document.createElement('label'); const b = document.createElement('b'); b.textContent = fmt(settings[key]);
+      l.appendChild(document.createTextNode(label + ': ')); l.appendChild(b);
+      const inp = document.createElement('input'); inp.type = 'range'; inp.min = min; inp.max = max; inp.step = step; inp.value = settings[key];
+      inp.addEventListener('input', () => { settings[key] = Number(inp.value); b.textContent = fmt(settings[key]); stop(); runSim(); render(); });
+      l.appendChild(inp); box.appendChild(l);
+    });
+  }
+
+  let rz; window.addEventListener('resize', () => { clearTimeout(rz); rz = setTimeout(render, 120); });
+
+  // optional deep links, handy on stage:  index.html?scn=flash&at=106&theme=dark#sim
+  const q = new URLSearchParams(location.search);
+  if (C.SCENARIOS[q.get('scn')]) scenarioKey = q.get('scn');
+  if (q.get('theme')) document.documentElement.setAttribute('data-theme', q.get('theme'));
+  runSim(); buildScenarios(); buildParams();
+  cursor = Math.max(0, Math.min(sim.steps.length - 1, Number(q.get('at')) || 0));
+  const hash = location.hash.replace('#', '');
+  showTab(tabs.includes(hash) ? hash : 'about');
+})();
+</script>
+</body>
+</html>

@@ -1,0 +1,24 @@
+Ran 1 test for test/Demo.t.sol:Demo
+[PASS] test_flashCrashOnTheRealContracts() (gas: 3388896)
+Logs:
+  =====  CONVEXA: flash crash on the real contracts  =====
+  Two identical LPs (100 liquidity, +/-20% range). One opted in. Sellers' pool: 250. LP margin: 100.
+  1) Calm hour done. Pool tick: 0
+     Premium the hooked LP paid for the calm hour: -0.000
+  2) FLASH CRASH: six swaps, one minute apart ...
+     Pool tick went from 0 to -935
+     (1 tick = 0.01% of price, so the drop in percent is about ticks / 100)
+  3) Right after the crash:
+     Hooked LP net from the hook (payoff - premium): +0.033
+     Plain  LP net from the hook:                    +0.000  (not opted in)
+     Sellers' pool profit/loss:                      -0.033
+     Annualised volatility measured by the hook (%): 349
+  4) Three hours later:
+     Hooked LP net (payoff - premium so far):        -0.016
+     Sellers' pool profit/loss:                      +0.016
+     (insurance, not free money: the premium keeps paying the claim back)
+     Gas for the six crash swaps (router + pool + hook): 1008365
+  =========================================================
+
+Suite result: ok. 1 passed; 0 failed; 0 skipped; finished in 8.43ms (5.62ms CPU time)
+Ran 1 test suite in 10.45ms (8.43ms CPU time): 1 tests passed, 0 failed, 0 skipped (1 total tests)

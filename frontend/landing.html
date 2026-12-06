@@ -1,0 +1,420 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Convexa - volatility insurance for Uniswap v4</title>
+<meta name="description" content="Convexa is a Uniswap v4 hook that gives liquidity providers volatility insurance inside the pool.">
+<style>
+  :root {
+    --white: #ffffff;
+    --pink-50: #fff7f9;   /* page wash */
+    --pink-100: #fdeff3;  /* premium light pink */
+    --pink-200: #f8dbe4;
+    --pink-300: #efbccb;
+    --rose: #d6336c;      /* single accent */
+    --ink: #17141a;
+    --muted: #6d6571;
+    --dim: #d7c8cf;       /* un-lit words */
+    --line: #f1dfe6;
+    --pad: clamp(16px, 2.2vw, 32px);
+    --ease: cubic-bezier(.22,.61,.36,1);
+  }
+  * { box-sizing: border-box; }
+  html { scroll-behavior: smooth; }
+  body { margin: 0; background: var(--white); color: var(--ink);
+    font-family: "Inter", "SF Pro Display", "Segoe UI Variable Display", "Segoe UI", system-ui, -apple-system, Roboto, sans-serif;
+    font-size: 17px; line-height: 1.5; -webkit-font-smoothing: antialiased; }
+  a { color: inherit; text-decoration: none; }
+  button { font: inherit; color: inherit; cursor: pointer; }
+  :focus-visible { outline: 2px solid var(--rose); outline-offset: 3px; border-radius: 8px; }
+  section { padding: 0 var(--pad); }
+  .label { font-size: 13px; letter-spacing: .08em; text-transform: uppercase; color: var(--muted); display: flex; gap: 14px; }
+  .label b { color: var(--rose); font-weight: 600; }
+
+  /* ---------- nav ---------- */
+  .nav { position: fixed; top: 14px; left: 50%; transform: translateX(-50%); z-index: 20; display: flex; align-items: center; gap: 6px;
+    padding: 6px; background: rgba(255,255,255,.92); border: 1px solid var(--line); border-radius: 999px;
+    backdrop-filter: blur(10px); box-shadow: 0 6px 24px rgba(214,51,108,.07); transition: box-shadow .3s var(--ease); }
+  .nav a { padding: 9px 18px; border-radius: 999px; font-size: 14.5px; color: var(--muted); transition: background .25s var(--ease), color .25s var(--ease); }
+  .nav a:hover { background: var(--pink-100); color: var(--ink); }
+  .nav a.cta { background: var(--ink); color: #fff; }
+  .nav a.cta:hover { background: var(--rose); }
+
+  /* ---------- hero ---------- */
+  .hero { padding-top: 96px; }
+  .hero .label { justify-content: space-between; }
+  .wordmark { display: inline-block; margin: clamp(14px, 3vw, 40px) 0 0; font-weight: 700; letter-spacing: -.055em; line-height: .86; white-space: nowrap;
+    font-size: 21vw; color: var(--ink); user-select: none; }
+  .wordmark span { color: var(--rose); }
+  .intro { margin: clamp(28px, 5vw, 72px) 0 0; font-size: clamp(26px, 3.9vw, 58px); line-height: 1.12; font-weight: 500; letter-spacing: -.02em; max-width: 21em; }
+  .btns { display: flex; gap: 10px; flex-wrap: wrap; margin: 34px 0 0; }
+  .btn { display: inline-flex; align-items: center; gap: 10px; padding: 14px 24px; border-radius: 999px; font-weight: 600; font-size: 15.5px;
+    border: 1px solid var(--ink); transition: transform .25s var(--ease), background .25s var(--ease), color .25s var(--ease), border-color .25s var(--ease); }
+  .btn.solid { background: var(--ink); color: #fff; }
+  .btn:hover { transform: translateY(-2px); }
+  .btn.solid:hover { background: var(--rose); border-color: var(--rose); }
+  .btn.ghost { background: var(--white); }
+  .btn.ghost:hover { background: var(--pink-100); border-color: var(--pink-300); }
+  .index { display: grid; grid-template-columns: repeat(3, 1fr); gap: 0 24px; margin: clamp(48px, 7vw, 100px) 0 0; border-top: 1px solid var(--line); }
+  .index a { display: flex; gap: 18px; padding: 18px 0; border-bottom: 1px solid var(--line); color: var(--muted); transition: color .25s var(--ease), padding-left .35s var(--ease); }
+  .index a:hover { color: var(--ink); padding-left: 8px; }
+  .index em { font-style: normal; color: var(--rose); }
+
+  /* ---------- statement text (words light up on scroll) ---------- */
+  .block { padding-top: clamp(90px, 13vw, 190px); }
+  .block h2 { margin: 14px 0 clamp(22px, 3vw, 44px); font-size: clamp(30px, 4vw, 56px); font-weight: 700; letter-spacing: -.03em; line-height: 1; }
+  .statement { margin: 0; font-size: clamp(32px, 5.6vw, 92px); line-height: 1.04; font-weight: 600; letter-spacing: -.035em; }
+  .statement .w { color: var(--ink); transition: color .45s var(--ease); }
+  .js .statement .w { color: var(--dim); }
+  .js .statement .w.on { color: var(--ink); }
+  .js .statement .w.on.hl { color: var(--rose); }
+
+  /* ---------- cards ---------- */
+  .cards { display: grid; grid-template-columns: repeat(3, 1fr); gap: 14px; margin: clamp(40px, 6vw, 80px) 0 0; }
+  .card { background: var(--pink-100); border-radius: 28px; padding: 28px 28px 24px; display: flex; flex-direction: column; min-height: 320px;
+    transition: transform .4s var(--ease), background .3s var(--ease); }
+  .card:hover { transform: translateY(-4px); background: var(--pink-200); }
+  .card .n { font-size: 13px; color: var(--rose); font-weight: 600; letter-spacing: .08em; }
+  .card h3 { margin: 10px 0 8px; font-size: clamp(28px, 2.8vw, 40px); letter-spacing: -.03em; line-height: 1.05; }
+  .card p { margin: 0; color: var(--muted); max-width: 22em; }
+  .card .foot { margin-top: auto; padding-top: 26px; border-top: 1px solid var(--pink-300); display: flex; justify-content: space-between; align-items: baseline; gap: 12px; }
+  .card .foot span { font-size: 14px; color: var(--muted); }
+  .card .foot b { font-size: 26px; letter-spacing: -.02em; }
+  .stats { display: grid; grid-template-columns: repeat(3, 1fr); gap: 14px; margin-top: 14px; }
+  .stat { border: 1px solid var(--line); border-radius: 28px; padding: 24px 28px; background: var(--white); }
+  .stat .k { color: var(--muted); font-size: 14.5px; }
+  .stat .v { font-size: clamp(34px, 4.4vw, 64px); font-weight: 700; letter-spacing: -.04em; line-height: 1.05; font-variant-numeric: tabular-nums; }
+  .neg { color: var(--rose); }
+
+  /* ---------- lettered rows (solution) ---------- */
+  .rows { margin-top: clamp(40px, 6vw, 80px); border-top: 1px solid var(--line); }
+  .rowx { display: grid; grid-template-columns: 90px 1fr 1.4fr; gap: 24px; padding: clamp(24px, 3vw, 40px) 0; border-bottom: 1px solid var(--line); align-items: start; transition: background .3s var(--ease); }
+  .rowx:hover { background: var(--pink-50); }
+  .rowx .l { font-size: 20px; color: var(--rose); font-weight: 600; }
+  .rowx h3 { margin: 0; font-size: clamp(26px, 3vw, 44px); letter-spacing: -.03em; line-height: 1.05; }
+  .rowx p { margin: 0 0 18px; font-size: clamp(18px, 1.6vw, 24px); line-height: 1.35; color: var(--ink); max-width: 28em; }
+  .rowx .meta { display: flex; justify-content: space-between; align-items: baseline; max-width: 28em; border-top: 1px solid var(--line); padding-top: 12px; color: var(--muted); font-size: 14px; }
+  .rowx .meta b { color: var(--ink); font-size: 18px; }
+  .flow { display: grid; grid-template-columns: 1fr auto 1fr auto 1fr; gap: 12px; align-items: center; margin-top: 14px; }
+  .flow .nd { background: var(--pink-100); border-radius: 24px; padding: 22px; text-align: center; font-weight: 600; font-size: 20px; letter-spacing: -.02em; }
+  .flow .nd small { display: block; font-weight: 400; font-size: 14px; color: var(--muted); letter-spacing: 0; margin-top: 2px; }
+  .flow .ar { color: var(--rose); font-size: 13px; text-align: center; line-height: 1.2; }
+  .flow .ar svg { display: block; margin: 4px auto 0; }
+
+  /* ---------- story ---------- */
+  .story { display: grid; grid-template-columns: .9fr 1.1fr; gap: 14px; margin-top: clamp(40px, 6vw, 80px); align-items: start; }
+  .steps { list-style: none; margin: 0; padding: 0; counter-reset: s; }
+  .steps li { counter-increment: s; display: grid; grid-template-columns: 52px 1fr; gap: 12px; padding: 20px 0; border-bottom: 1px solid var(--line); }
+  .steps li:first-child { border-top: 1px solid var(--line); }
+  .steps li::before { content: counter(s, decimal-leading-zero); color: var(--rose); font-weight: 600; font-size: 14px; padding-top: 6px; letter-spacing: .06em; }
+  .steps b { display: block; font-size: clamp(20px, 2vw, 28px); letter-spacing: -.02em; line-height: 1.15; }
+  .steps span { color: var(--muted); font-size: 15.5px; }
+  .chartcard { background: var(--pink-100); border-radius: 28px; padding: 22px 22px 14px; position: sticky; top: 84px; }
+  .chartcard h3 { margin: 0 0 4px; font-size: 16px; font-weight: 600; }
+  .legend { display: flex; gap: 20px; font-size: 14px; color: var(--muted); margin-bottom: 6px; }
+  .legend i { display: inline-block; width: 20px; height: 3px; border-radius: 2px; vertical-align: middle; margin-right: 8px; }
+  .chartbox { position: relative; }
+  .chartbox svg { width: 100%; height: auto; display: block; }
+  .chartbox text { font-family: inherit; font-size: 12px; fill: var(--muted); }
+  .chartbox text.lab { fill: var(--ink); font-weight: 600; }
+  .tip { position: absolute; pointer-events: none; display: none; z-index: 3; background: var(--white); border: 1px solid var(--pink-300); border-radius: 14px; padding: 9px 12px; font-size: 13px; min-width: 168px; box-shadow: 0 8px 24px rgba(23,20,26,.08); }
+  .tip .t { color: var(--muted); margin-bottom: 3px; }
+  .tip .r { display: flex; justify-content: space-between; gap: 14px; }
+  .tip .key { display: inline-block; width: 12px; height: 3px; border-radius: 2px; margin-right: 8px; vertical-align: middle; }
+  .versus { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; margin-top: 14px; }
+  .versus .stat.hl { background: var(--ink); border-color: var(--ink); color: #fff; }
+  .versus .stat.hl .k { color: #cfc4cb; }
+  .versus .stat.hl .v { color: #fff; }
+  .note { margin-top: 14px; color: var(--muted); font-size: 15.5px; max-width: 34em; }
+
+  /* ---------- footer ---------- */
+  footer { margin-top: clamp(100px, 14vw, 200px); padding: 0 var(--pad) 28px; }
+  .fwrap { background: var(--pink-100); border-radius: 36px; padding: clamp(28px, 4vw, 56px); }
+  .fgrid { display: grid; grid-template-columns: 1.3fr 1fr 1fr; gap: 28px; }
+  .fgrid h4 { margin: 0 0 10px; font-size: 13px; letter-spacing: .08em; text-transform: uppercase; color: var(--muted); font-weight: 600; }
+  .fgrid p { margin: 0 0 10px; max-width: 26em; }
+  .fname { font-size: clamp(40px, 6vw, 88px); font-weight: 700; letter-spacing: -.05em; line-height: .95; margin: 0 0 14px; }
+  .fname span { color: var(--rose); }
+  .fgrid a { border-bottom: 1px solid var(--pink-300); transition: border-color .25s var(--ease), color .25s var(--ease); }
+  .fgrid a:hover { color: var(--rose); border-color: var(--rose); }
+  .fbottom { display: flex; justify-content: space-between; gap: 12px; flex-wrap: wrap; margin-top: 36px; padding-top: 18px; border-top: 1px solid var(--pink-300); color: var(--muted); font-size: 14.5px; }
+
+  /* ---------- reveal ---------- */
+  .js .reveal { opacity: 0; transform: translateY(18px); transition: opacity .8s var(--ease), transform .8s var(--ease); }
+  .js .reveal.in { opacity: 1; transform: none; }
+  @media (prefers-reduced-motion: reduce) {
+    html { scroll-behavior: auto; } * { transition: none !important; }
+    .js .reveal { opacity: 1; transform: none; }
+  }
+
+  @media (max-width: 900px) {
+    .cards, .stats, .index, .fgrid { grid-template-columns: 1fr; }
+    .card { min-height: 0; } .card .foot { margin-top: 28px; }
+    .rowx { grid-template-columns: 40px 1fr; } .rowx > :last-child { grid-column: 2; }
+    .story { grid-template-columns: 1fr; } .chartcard { position: static; }
+    .flow { grid-template-columns: 1fr; } .flow .ar svg { transform: rotate(90deg); }
+    .versus { grid-template-columns: 1fr; }
+    .nav a:not(.cta) { display: none; }
+  }
+</style>
+</head>
+<body>
+
+<nav class="nav" aria-label="Main">
+  <a href="#problem">Problem</a>
+  <a href="#solution">Solution</a>
+  <a href="#story">Story</a>
+  <a class="cta" href="index.html">Open demo</a>
+</nav>
+
+<!-- ============================================================ HERO -->
+<section class="hero" id="top">
+  <div class="label"><span><b>01</b> Introduction</span><span>Uniswap v4 hook</span></div>
+  <h1 class="wordmark" id="wordmark" aria-label="Convexa">Convex<span>a</span></h1>
+  <p class="intro reveal">Volatility insurance for liquidity providers, built into the pool itself.</p>
+  <div class="btns reveal">
+    <a class="btn solid" href="#story">See the example</a>
+    <a class="btn ghost" href="index.html">Live simulator</a>
+  </div>
+  <div class="index reveal">
+    <a href="#problem"><em>01</em> Problem</a>
+    <a href="#solution"><em>02</em> Solution</a>
+    <a href="#story"><em>03</em> Story</a>
+  </div>
+</section>
+
+<!-- ============================================================ PROBLEM -->
+<section class="block" id="problem">
+  <div class="label"><span><b>02</b> Problem</span></div>
+  <h2>Problem</h2>
+  <p class="statement" data-hl="pool is the last to know,fees,no protection">When the price jumps, the pool is the last to know. Arbitrage traders buy the difference from liquidity providers, and fees rarely cover it. Today there is no protection, and no one to sell it.</p>
+
+  <div class="cards">
+    <article class="card reveal">
+      <span class="n">A</span><h3>Lagging</h3><p>The pool reprices only after someone trades.</p>
+      <div class="foot"><span>Outside markets move first</span><b>Late</b></div>
+    </article>
+    <article class="card reveal">
+      <span class="n">B</span><h3>Arbitraged</h3><p>Traders take the gap, on every jump.</p>
+      <div class="foot"><span>Even when the price comes back</span><b>Lost</b></div>
+    </article>
+    <article class="card reveal">
+      <span class="n">C</span><h3>Unprotected</h3><p>Fees are the only cushion.</p>
+      <div class="foot"><span>No hedge inside Uniswap</span><b>None</b></div>
+    </article>
+  </div>
+
+  <div class="stats reveal" aria-label="Four hours around a 14% drop, one liquidity provider with $100,000">
+    <div class="stat"><div class="k">Fees earned</div><div class="v" id="sFees">-</div></div>
+    <div class="stat"><div class="k">Lost to arbitrage</div><div class="v neg" id="sLvr">-</div></div>
+    <div class="stat"><div class="k">Net, no protection</div><div class="v neg" id="sNet">-</div></div>
+  </div>
+</section>
+
+<!-- ============================================================ SOLUTION -->
+<section class="block" id="solution">
+  <div class="label"><span><b>03</b> Solution</span></div>
+  <h2>Solution</h2>
+  <p class="statement" data-hl="insurance,inside the pool">Convexa sells liquidity providers insurance inside the pool. A small premium while calm. A payout when the price jumps. Priced from the pool's own swaps.</p>
+
+  <div class="rows">
+    <div class="rowx reveal">
+      <div class="l">A</div><h3>Measure</h3>
+      <div><p>Every swap updates a running estimate of volatility. No oracle.</p><div class="meta"><span>Storage per pool</span><b>1 slot</b></div></div>
+    </div>
+    <div class="rowx reveal">
+      <div class="l">B</div><h3>Price</h3>
+      <div><p>The premium rises with volatility, between a floor and a cap.</p><div class="meta"><span>Always bounded</span><b>Floor to cap</b></div></div>
+    </div>
+    <div class="rowx reveal">
+      <div class="l">C</div><h3>Pay</h3>
+      <div><p>Sellers fund payouts from a shared vault, so jumps are covered.</p><div class="meta"><span>Payout limit</span><b>10% a day</b></div></div>
+    </div>
+  </div>
+
+  <div class="flow reveal" aria-label="Premium flows from the liquidity provider to the vault, payout flows back">
+    <div class="nd">Liquidity provider<small>pays a premium</small></div>
+    <div class="ar">premium<svg width="44" height="14" viewBox="0 0 44 14" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M2 7h38M33 2l7 5-7 5"/></svg></div>
+    <div class="nd">Vault<small>holds the money</small></div>
+    <div class="ar">payout<svg width="44" height="14" viewBox="0 0 44 14" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M42 7H4M11 2L4 7l7 5"/></svg></div>
+    <div class="nd">Sellers<small>earn the premium</small></div>
+  </div>
+</section>
+
+<!-- ============================================================ STORY -->
+<section class="block" id="story">
+  <div class="label"><span><b>04</b> Story</span></div>
+  <h2>Meet EnderBoy</h2>
+  <p class="statement" data-hl="EnderBoy,14%">EnderBoy puts $100,000 into an ETH pool. Then ETH falls 14% in six minutes.</p>
+
+  <div class="story">
+    <ol class="steps reveal">
+      <li><div><b>Deposits $100,000</b><span>Into an ETH and USDC pool on Uniswap.</span></div></li>
+      <li><div><b>ETH falls 14% in six minutes</b><span>Arbitrage traders buy the gap from the pool.</span></div></li>
+      <li><div><b>Without the hook, EnderBoy loses</b><span id="stNoHook">-</span></div></li>
+      <li><div><b>With the hook, EnderBoy is paid</b><span id="stHook">-</span></div></li>
+      <li><div><b>Then the premium comes back</b><span id="stAfter">-</span></div></li>
+    </ol>
+
+    <div class="chartcard reveal">
+      <h3>EnderBoy's profit and loss, four hours</h3>
+      <div class="legend"><span><i style="background:var(--muted)"></i>Without the hook</span><span><i style="background:var(--rose)"></i>With the hook</span></div>
+      <div class="chartbox" id="chart"></div>
+    </div>
+  </div>
+
+  <div class="versus reveal" aria-label="Result at the bottom of the crash">
+    <div class="stat"><div class="k">At the bottom, without the hook</div><div class="v neg" id="vNo">-</div></div>
+    <div class="stat hl"><div class="k">At the bottom, with the hook</div><div class="v" id="vHook">-</div></div>
+  </div>
+  <p class="note reveal">It is insurance, not free money. The premium pays most of the payout back over the next hours. What changes is when the loss lands, and that it is bounded.</p>
+</section>
+
+<!-- ============================================================ FOOTER -->
+<footer>
+  <div class="fwrap">
+    <div class="fgrid">
+      <div>
+        <div class="fname">Convex<span>a</span></div>
+        <p>Volatility insurance for Uniswap v4 liquidity providers.</p>
+      </div>
+      <div>
+        <h4>Uniswap hooks</h4>
+        <p>A hook is a contract attached to a Uniswap v4 pool. It runs custom code before or after swaps and liquidity changes.</p>
+        <p>Convexa uses one to measure volatility and settle insurance in the same transaction.</p>
+      </div>
+      <div>
+        <h4>Explore</h4>
+        <p><a href="index.html">Live simulator</a></p>
+        <p><a href="#top">Back to top</a></p>
+      </div>
+    </div>
+    <div class="fbottom"><span>Built by EnderBoy</span><span>Convexa, a Uniswap v4 hook</span></div>
+  </div>
+</footer>
+
+<script src="engine.js"></script>
+<script>
+(function () {
+  'use strict';
+  document.documentElement.classList.add('js');
+  const C = window.Convexa, $ = (id) => document.getElementById(id);
+  const usd = C.fmtUsd, sg = (x) => (x >= 0 ? '+' : '-') + usd(Math.abs(x));
+  const reduce = matchMedia('(prefers-reduced-motion: reduce)').matches;
+
+  // ---------- giant wordmark: scale to the full width of the page ----------
+  const wm = $('wordmark');
+  function fit() {
+    wm.style.fontSize = '100px';
+    const cs = getComputedStyle(wm.parentElement);
+    const avail = wm.parentElement.clientWidth - parseFloat(cs.paddingLeft) - parseFloat(cs.paddingRight);
+    const w = wm.getBoundingClientRect().width;
+    wm.style.fontSize = (100 * avail / w).toFixed(2) + 'px';
+  }
+  fit(); window.addEventListener('resize', fit);
+  if (document.fonts && document.fonts.ready) document.fonts.ready.then(fit);
+
+  // ---------- statement text: words light up as you scroll ----------
+  const statements = [...document.querySelectorAll('.statement')].map((p) => {
+    const hl = (p.dataset.hl || '').split(',').map((s) => s.trim().toLowerCase()).filter(Boolean);
+    const text = p.textContent; p.textContent = '';
+    const words = text.split(/\s+/).map((w) => { const s = document.createElement('span'); s.className = 'w'; s.textContent = w; p.appendChild(s); p.appendChild(document.createTextNode(' ')); return s; });
+    // mark highlight phrases
+    const lower = words.map((w) => w.textContent.toLowerCase().replace(/[^a-z0-9%$ ]/g, ''));
+    hl.forEach((phrase) => {
+      const parts = phrase.split(' ').map((x) => x.replace(/[^a-z0-9%$]/g, ''));
+      for (let i = 0; i + parts.length <= lower.length; i++) {
+        if (parts.every((x, k) => lower[i + k] === x)) for (let k = 0; k < parts.length; k++) words[i + k].classList.add('hl');
+      }
+    });
+    return { p, words };
+  });
+  function lightUp() {
+    const vh = innerHeight;
+    statements.forEach(({ p, words }) => {
+      const r = p.getBoundingClientRect();
+      const prog = reduce ? 1 : Math.max(0, Math.min(1, (vh * 0.82 - r.top) / (r.height + vh * 0.3)));
+      const n = Math.round(prog * words.length);
+      words.forEach((w, i) => w.classList.toggle('on', i < n));
+    });
+  }
+  addEventListener('scroll', lightUp, { passive: true }); addEventListener('resize', lightUp); lightUp();
+
+  // ---------- reveal on scroll ----------
+  const all = document.querySelectorAll('.reveal');
+  if (location.search.indexOf('static') >= 0 || !('IntersectionObserver' in window)) {
+    all.forEach((el) => el.classList.add('in'));
+    statements.forEach(({ words }) => words.forEach((w) => w.classList.add('on')));
+    window.removeEventListener('scroll', lightUp);
+  }
+  const io = new IntersectionObserver((es) => es.forEach((e) => { if (e.isIntersecting) { e.target.classList.add('in'); io.unobserve(e.target); } }), { threshold: 0.12 });
+  document.querySelectorAll('.reveal').forEach((el) => io.observe(el));
+
+  // ---------- numbers: the same simulation as the demo (flash crash, $100k LP) ----------
+  const sc = C.SCENARIOS.flash;
+  const sim = C.simulate(C.buildPath(sc.segments, C.DEFAULTS.startPrice, sc.seed));
+  const S = sim.steps, N = S.length, last = S[N - 1];
+  let bi = 0; S.forEach((s, i) => { if (s.plain < S[bi].plain) bi = i; });
+  const bot = S[bi];
+  let crashA = S.findIndex((s) => s.tickMove < -100), crashB = crashA;
+  for (let i = crashA; i < N && S[i].tickMove < -100; i++) crashB = i;
+
+  $('sFees').textContent = usd(last.cum.fees);
+  $('sLvr').textContent = '-' + usd(last.cum.lvr);
+  $('sNet').textContent = sg(last.plain);
+  $('vNo').textContent = sg(bot.plain);
+  $('vHook').textContent = sg(bot.hooked);
+  $('stNoHook').textContent = 'Down ' + usd(Math.abs(bot.plain)) + ' at the bottom. Fees do not cover it.';
+  $('stHook').textContent = 'Up ' + usd(Math.abs(bot.hooked)) + ' at the bottom. The vault paid out.';
+  $('stAfter').textContent = 'After four hours: ' + sg(last.hooked) + ' with the hook, ' + sg(last.plain) + ' without.';
+
+  // ---------- chart: flat colours, hairlines, crosshair tooltip ----------
+  const NS = 'http://www.w3.org/2000/svg';
+  const cMuted = '#6d6571', cRose = '#d6336c';
+  function chart() {
+    const host = $('chart'); host.textContent = '';
+    const W = 640, H = 340, m = { l: 58, r: 112, t: 12, b: 28 }, iw = W - m.l - m.r, ih = H - m.t - m.b;
+    const series = [{ name: 'Without the hook', color: cMuted, v: S.map((s) => s.plain), label: 'Without' }, { name: 'With the hook', color: cRose, v: S.map((s) => s.hooked), label: 'With' }];
+    const all = series.flatMap((s) => s.v); let lo = Math.min(...all, 0), hi = Math.max(...all, 0); const pad = (hi - lo) * 0.12; lo -= pad; hi += pad;
+    const X = (i) => m.l + (i / (N - 1)) * iw, Y = (v) => m.t + (1 - (v - lo) / (hi - lo)) * ih;
+    const svg = document.createElementNS(NS, 'svg'); svg.setAttribute('viewBox', '0 0 ' + W + ' ' + H); svg.setAttribute('role', 'img');
+    svg.setAttribute('aria-label', 'Profit and loss over four hours with and without the hook');
+    const add = (n, a, t) => { const e = document.createElementNS(NS, n); for (const k in a) e.setAttribute(k, a[k]); if (t != null) e.textContent = t; svg.appendChild(e); return e; };
+    add('rect', { x: X(crashA), y: m.t, width: Math.max(8, X(crashB + 1) - X(crashA)), height: ih, fill: '#f8dbe4', rx: 4 });
+    add('text', { x: X(crashA) - 6, y: m.t + 13, 'text-anchor': 'end' }, 'Crash');
+    const step = [50, 100, 200, 250, 500].find((s) => (hi - lo) / s <= 5) || 500;
+    for (let v = Math.ceil(lo / step) * step; v <= hi; v += step) {
+      add('line', { x1: m.l, x2: W - m.r, y1: Y(v), y2: Y(v), stroke: v === 0 ? '#d9c3cc' : '#efdde4', 'stroke-width': 1 });
+      add('text', { x: m.l - 10, y: Y(v) + 4, 'text-anchor': 'end' }, sg(v).replace('+$0', '$0'));
+    }
+    [0, 1, 2, 3, 4].forEach((h) => add('text', { x: X(Math.min(N - 1, h * 60)), y: H - 8, 'text-anchor': 'middle' }, h + 'h'));
+    const ends = [];
+    series.forEach((s) => {
+      let d = ''; for (let i = 0; i < N; i++) d += (i ? 'L' : 'M') + X(i).toFixed(1) + ' ' + Y(s.v[i]).toFixed(1);
+      add('path', { d, fill: 'none', stroke: s.color, 'stroke-width': 2.8, 'stroke-linecap': 'round', 'stroke-linejoin': 'round' });
+      add('circle', { cx: X(N - 1), cy: Y(s.v[N - 1]), r: 5, fill: s.color, stroke: '#fdeff3', 'stroke-width': 2.5 });
+      ends.push({ y: Y(s.v[N - 1]), t: s.label + ' ' + sg(s.v[N - 1]), c: s.color });
+    });
+    ends.sort((a, b) => a.y - b.y); for (let i = 1; i < ends.length; i++) if (ends[i].y - ends[i - 1].y < 16) ends[i].y = ends[i - 1].y + 16;
+    ends.forEach((e) => { add('rect', { x: W - m.r + 8, y: e.y - 1.5, width: 10, height: 3, rx: 1.5, fill: e.c }); add('text', { x: W - m.r + 24, y: e.y + 4, class: 'lab' }, e.t); });
+    const cross = add('line', { y1: m.t, y2: H - m.b, stroke: '#6d6571', 'stroke-width': 1, visibility: 'hidden' });
+    const hit = add('rect', { x: m.l, y: m.t, width: iw, height: ih, fill: 'transparent', style: 'cursor:crosshair' });
+    host.appendChild(svg);
+    const tip = document.createElement('div'); tip.className = 'tip'; host.appendChild(tip);
+    hit.addEventListener('pointermove', (ev) => {
+      const r = svg.getBoundingClientRect(), px = (ev.clientX - r.left) * (W / r.width);
+      const i = Math.max(0, Math.min(N - 1, Math.round(((px - m.l) / iw) * (N - 1))));
+      cross.setAttribute('x1', X(i)); cross.setAttribute('x2', X(i)); cross.setAttribute('visibility', 'visible');
+      tip.textContent = '';
+      const mm = Math.round(S[i].t / 60), h = document.createElement('div'); h.className = 't'; h.textContent = Math.floor(mm / 60) + 'h ' + String(mm % 60).padStart(2, '0') + 'm'; tip.appendChild(h);
+      series.forEach((s) => { const row = document.createElement('div'); row.className = 'r'; const a = document.createElement('span'), k = document.createElement('span'); k.className = 'key'; k.style.background = s.color; a.appendChild(k); a.appendChild(document.createTextNode(s.label)); const b = document.createElement('b'); b.textContent = sg(s.v[i]); row.appendChild(a); row.appendChild(b); tip.appendChild(row); });
+      tip.style.display = 'block'; const left = (X(i) * r.width) / W + 14; tip.style.left = (left + 180 > host.clientWidth ? left - 196 : left) + 'px'; tip.style.top = '6px';
+    });
+    hit.addEventListener('pointerleave', () => { tip.style.display = 'none'; cross.setAttribute('visibility', 'hidden'); });
+  }
+  chart();
+})();
+</script>
+</body>
+</html>

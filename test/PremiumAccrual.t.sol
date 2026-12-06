@@ -90,6 +90,36 @@ contract PremiumAccrualTest is ConvexaFixture {
         assertEq(vault.sellerAssets(), 1000e18 + uint256(_paid()));
     }
 
+    /// After a volatility spike the variance estimate decays linearly to zero over an hour. A position settled
+    /// after a long quiet gap must pay the AVERAGE of the start and end rates, not the (near zero) end rate.
+    function test_quietGapIsChargedAtTheAverageOfStartAndEndRates() public {
+        (uint256 tokenId,) = _mint(-600, 600, 10e18, OPT_IN);
+        vm.warp(block.timestamp + 3600);
+        _swap(3e18, true); // creates an observation: variance jumps, still between floor and cap
+        _poke(tokenId, Constants.ZERO_BYTES); // settle everything up to now
+        assertTrue(_tick() > -600 && _tick() < 600, "must stay in range");
+
+        uint256 r0 = hook.premiumRate(poolKey); // rate right after the spike
+        assertGt(r0, FLOOR * 10, "spike must lift the rate well above the floor");
+        assertLt(r0, 1e12, "must not hit the cap");
+        (uint160 sqrtP,,,) = poolManager.getSlot0(poolKey.toId());
+        uint128 liq = hook.optedPosition(poolKey, _keyOf(tokenId)).liquidity;
+
+        uint256 before_ = vault.buyerBalance(address(this));
+        vm.warp(block.timestamp + 3600); // one full quiet hour: variance decays to zero
+        _poke(tokenId, Constants.ZERO_BYTES);
+        uint256 paid = before_ - vault.buyerBalance(address(this));
+
+        // trapezoid: average of r0 and the floor, over 3600 s, on notional = L * sqrtP / 2
+        uint256 notional = uint256(liq) * sqrtP / 2 / 2 ** 96;
+        uint256 expected = ((r0 + FLOOR) / 2) * 3600 * notional / 1e18;
+        assertApproxEqRel(paid, expected, 3e16, "quiet gap must be charged at the average rate");
+    }
+
+    function _keyOf(uint256 tokenId) internal view returns (bytes32) {
+        return Position.calculatePositionKey(address(positionManager), -600, 600, bytes32(tokenId));
+    }
+
     function test_noAccrualWithoutTime() public {
         (uint256 tokenId,) = _mint(-600, 600, 10e18, OPT_IN);
         _poke(tokenId, Constants.ZERO_BYTES);

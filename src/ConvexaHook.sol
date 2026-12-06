@@ -391,8 +391,7 @@ contract ConvexaHook is BaseHook {
         PremiumGrowth.Pool storage g = _growth[id];
 
         uint32 ts = uint32(block.timestamp);
-        uint256 rate =
-            vault.sellerAssets() == 0 ? 0 : Pricer.premiumRate(VarianceLib.decayed(_variance[id], ts), pricerParams);
+        uint256 rate = vault.sellerAssets() == 0 ? 0 : _idleRate(id, g.state.lastAccrual, ts);
         uint256 premium = g.accrue(rate, sqrtPriceX96, ts);
         if (premium != 0) emit Accrued(id, premium, 0, g.state.activeLiquidity);
 
@@ -418,6 +417,18 @@ contract ConvexaHook is BaseHook {
         address payer = oldLiq == 0 ? _resolve(sender, salt) : _payer[id][positionKey];
         if (newLiq > oldLiq) optedLiquidityOf[payer] += newLiq - oldLiq;
         else optedLiquidityOf[payer] -= oldLiq - newLiq;
+    }
+
+    /// @dev Premium rate for a gap with no observation in it. The variance estimate keeps decaying through the
+    ///      gap, so charging the whole gap at its END rate would undercharge (after a spike, at hour 3 the
+    ///      end rate is already zero). The decay is linear, so the average of the start and end rates is the
+    ///      right price (a trapezoid).
+    function _idleRate(PoolId id, uint32 from, uint32 to) internal view returns (uint256) {
+        VarianceLib.State memory vs = _variance[id];
+        if (from < vs.lastTimestamp) from = vs.lastTimestamp; // the decay only starts at the last observation
+        uint256 r0 = Pricer.premiumRate(VarianceLib.decayed(vs, from), pricerParams);
+        uint256 r1 = Pricer.premiumRate(VarianceLib.decayed(vs, to), pricerParams);
+        return (r0 + r1) / 2;
     }
 
     /// @dev Moves the crystallized net through the vault. Returns true if the LP owed more than it

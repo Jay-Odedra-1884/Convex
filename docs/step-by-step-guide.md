@@ -195,37 +195,25 @@ The cost scales with opted-in boundaries crossed, which is why the crossing loop
 instead); margin is checked when liquidity is added, not when the price moves; a swap after a long gap is priced at the
 post-swap variance, so slow drifts are premium-neutral by design.
 
-### Step 8 ⬜ Deploy and demo
-Deploy with `script/00_DeployHook.s.sol` to Unichain Sepolia or an Anvil mainnet fork, create a pool with
-`01_CreatePoolAndAddLiquidity`, push a volatile swap sequence with `03_Swap`, and show plain LP vs. hooked LP.
+### Step 8 ◐ Demo (local demo done, testnet deploy still to do)
+- **`frontend/index.html`** - double-click to open. Four tabs: plain-English explanation, live simulator (four market
+  scenarios, plain LP vs hooked LP, sellers' pool, narrated step by step), a 3-minute judge script with likely
+  questions, and run instructions. `node frontend/verify-port.mjs` proves the simulator's maths matches the contract tests.
+- **`forge test --match-contract Demo -vv`** - the same story on the REAL contracts (real v4 pool, hook and vault).
+- Still to do: deploy to Unichain Sepolia or a mainnet fork with `script/00_DeployHook.s.sol` and show it live.
 
 ### Step 9 ⬜ Backtest
-Replay historical ETH/USDC v3 swaps through `VarianceLib` + `Pricer` (Python or TypeScript, in `backtest/`)
-and chart LP return with and without the hook. This also tunes the placeholder parameters (window, tick cap,
-`k`, floor, cap, collateral ratio).
+Replay historical ETH/USDC v3 swaps through `VarianceLib` + `Pricer` (in `backtest/`) and chart LP return with and
+without the hook. This also tunes the placeholder parameters (window, tick cap, `k`, floor, cap, breaker, margin).
+Needs real data, which the demo page deliberately does not pretend to have.
 
-### Step 10 ⬜ Frontend
-Dashboard (fees + premium vs. plain LP) and a buyer/seller view, reading `premiumRate`, `varianceOf` and
-vault positions.
+### Step 10 ◐ Frontend
+The demo page above is the first version (simulation only). Still to do: read a live deployment (positions, premium
+rate, vault) with a wallet.
 
----
+**Found while building the demo:** settling after a long quiet gap charged the whole gap at the already-decayed end
+rate, undercharging LPs. Fixed: quiet gaps are now charged at the average of the start and end rates
+(`_idleRate`, regression test `test_quietGapIsChargedAtTheAverageOfStartAndEndRates`).
 
-## Part 4 — How to follow along yourself
-
-```sh
-forge build                       # compile
-forge test                        # run everything
-forge test --match-path test/VarianceLib.t.sol -vvv   # one file, verbose
-forge test --match-test test_bigMoveRaisesVarianceAndPremium -vvvv  # trace a single test
-```
-
-Suggested reading order: `VarianceLib.sol` → its test → `Pricer.sol` → `ConvexaHook.sol` →
-`test/ConvexaHook.t.sol` → `ConvexityVault.sol`.
-
-## Glossary
-- **Gamma / convexity:** how fast your exposure changes as price moves; long gamma profits from big moves.
-- **LVR / IL:** the losses an LP suffers because arbitrageurs trade against stale pool prices.
-- **Realized variance:** measured (not implied) squared price movement over a period.
-- **Tick:** integer price step, 0.01%.
-- **WAD:** fixed-point number with 18 decimals (`1e18 = 1.0`).
-- **TWAP:** time-weighted average price; our EWMA plays a similar smoothing role.
+**Design point for later:** premium and payoff use the same `k`, so sellers are paid fair value only. A real
+launch likely needs a separate premium markup so sellers earn a risk premium.
