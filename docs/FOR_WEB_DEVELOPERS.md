@@ -73,7 +73,7 @@ buttons that write data. See section 7 for how we would add a CRUD-style page.
 
 ## 4. How to show a hook to judges (three layers, use all three)
 
-1. **The browser demo** (`frontend/index.html`). Tell the story visually. Judges understand it without knowing Solidity.
+1. **The browser demo** (`frontend/simulator.html`). Tell the story visually. Judges understand it without knowing Solidity.
 2. **The terminal demo on the real contracts** (`forge test --match-contract Demo -vv`). Say: "Same story, but now it is
    the real Uniswap v4 pool, our real hook, and our real vault, and these numbers come out of the actual contracts."
    It prints the crash, the payoff, the sellers' loss, and the premium coming back.

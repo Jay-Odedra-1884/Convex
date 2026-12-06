@@ -196,7 +196,7 @@ instead); margin is checked when liquidity is added, not when the price moves; a
 post-swap variance, so slow drifts are premium-neutral by design.
 
 ### Step 8 ◐ Demo (local demo done, testnet deploy still to do)
-- **`frontend/index.html`** - double-click to open. Four tabs: plain-English explanation, live simulator (four market
+- **`frontend/simulator.html`** - double-click to open. Four tabs: plain-English explanation, live simulator (four market
   scenarios, plain LP vs hooked LP, sellers' pool, narrated step by step), a 3-minute judge script with likely
   questions, and run instructions. `node frontend/verify-port.mjs` proves the simulator's maths matches the contract tests.
 - **`forge test --match-contract Demo -vv`** - the same story on the REAL contracts (real v4 pool, hook and vault).

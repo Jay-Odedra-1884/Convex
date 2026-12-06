@@ -24,8 +24,8 @@ forge test
 Based on [uniswapfoundation/v4-template](https://github.com/uniswapfoundation/v4-template).
 
 ## Demo
-- **Landing page (start here):** double-click `frontend/landing.html`. Wordmark, Problem, Solution, the EnderBoy story, footer.
-- **Visual demo (no install):** double-click `frontend/index.html`. It explains the project in plain English, simulates
+- **Landing page (start here):** double-click `frontend/index.html`. Wordmark, Problem, Solution, the EnderBoy story, footer.
+- **Visual demo (no install):** double-click `frontend/simulator.html`. It explains the project in plain English, simulates
   a plain LP vs a hooked LP through four market scenarios, and includes a 3-minute script for judges.
 - **Check the demo maths:** `node frontend/verify-port.mjs`
 - **Real contracts:** `forge test --match-contract Demo -vv` (flash crash through a real v4 pool, hook and vault)
